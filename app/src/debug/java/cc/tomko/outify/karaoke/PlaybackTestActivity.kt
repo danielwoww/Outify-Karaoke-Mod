@@ -117,7 +117,7 @@ class PlaybackTestActivity : ComponentActivity() {
         log("still delayed: ${karaoke.stream.active}")
         step("karaoke on, to the end")
         karaoke.setEnabled(true)
-        pause(50.0)
+        pause(53.0)
         step("end")
         karaoke.setEnabled(false)
         stopped = true

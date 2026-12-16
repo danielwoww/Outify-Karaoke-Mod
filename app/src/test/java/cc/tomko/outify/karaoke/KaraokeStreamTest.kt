@@ -209,6 +209,20 @@ class KaraokeStreamTest {
     }
 
     @Test
+    fun `the end of the last track doesn't wait until the music has almost run out`() {
+        stream.event(PLAYING, a, 0)
+        offer(music(1, 9 * rate))
+        assertTrue(stream.removeVocals(keeps, work, 0))
+        assertFalse("not a full piece, and more may follow", stream.removeVocals(keeps, work, 0))
+        stream.event(END_OF_TRACK, a, 0)
+        assertFalse("there's still enough to play while the next track loads", stream.removeVocals(keeps, work, 0))
+        stream.event(STOPPED, a, 0)
+        assertTrue("nothing follows", stream.removeVocals(keeps, work, 0))
+        run()
+        assertArrayEquals(music(1, 9 * rate), heard.toShortArray())
+    }
+
+    @Test
     fun `podcasts keep their voices`() {
         stream.vocals = 0f
         stream.event(PLAYING, "spotify:episode:x", 0)

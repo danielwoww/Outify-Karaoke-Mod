@@ -36,18 +36,24 @@ import kotlin.math.roundToInt
 /**
  * Turns karaoke on and off, and sets how much of the vocals it takes out: all of them at 100%. The button above it takes
  * out the backing vocals too. [preparing]: nothing can be heard yet.
+ *
+ * [playsElsewhere]: this phone only controls another device, so it has no music to take vocals out of. Then the button lets
+ * the user choose this phone instead.
  */
 @Composable
 fun KaraokeControl(
     state: KaraokeState,
+    playsElsewhere: Boolean,
     preparing: Boolean,
+    onChooseDevice: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
     onStrengthChange: (Float) -> Unit,
     onKeepBackingChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val on = state.status == KaraokeStatus.ON
-    val busy = state.status == KaraokeStatus.STARTING || (on && preparing)
+    val on = state.status == KaraokeStatus.ON && !playsElsewhere
+    val starting = state.status == KaraokeStatus.STARTING && !playsElsewhere
+    val busy = starting || (on && preparing)
     val strengthLabel = stringResource(R.string.karaoke_strength)
 
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -79,8 +85,8 @@ fun KaraokeControl(
                 modifier = Modifier.padding(6.dp),
             ) {
                 Surface(
-                    checked = on || state.status == KaraokeStatus.STARTING,
-                    onCheckedChange = onEnabledChange,
+                    checked = on || starting,
+                    onCheckedChange = { if (playsElsewhere) onChooseDevice() else onEnabledChange(it) },
                     shape = RoundedCornerShape(50),
                     color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
@@ -103,7 +109,7 @@ fun KaraokeControl(
                     }
                 }
 
-                val problem = when (state.status) {
+                val problem = if (playsElsewhere) R.string.karaoke_plays_elsewhere else when (state.status) {
                     KaraokeStatus.NOT_AVAILABLE -> R.string.karaoke_not_available
                     KaraokeStatus.TOO_SLOW -> R.string.karaoke_too_slow
                     else -> null

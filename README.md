@@ -1,7 +1,7 @@
 <div align="center">
   <h1>Outify Karaoke Mod</h1>
   <p>
-    <strong>Karaoke for your Spotify music, on your phone</strong><br />
+    <strong>Live Karaoke for your Spotify music, on your phone</strong><br />
     A fork of <a href="https://github.com/iTomKo/Outify">Outify</a>, the open source Material 3 Spotify client built on <a href="https://github.com/librespot-org/librespot">librespot</a>
   </p>
 
@@ -12,15 +12,11 @@
   <img src="docs/images/karaoke-player.jpg" alt="The player with karaoke on: a slider for how much of the vocals to remove, and a button to remove the backing vocals too" width="300">
 </p>
 
-> [!WARNING]
-> **Don't expect studio quality.** An AI model takes the vocals out of the finished song while it plays, so the result is
-> never perfect:
-> - You can hear faint traces of the singer, or the music can sound a little thin or watery where they sang.
-> - It can mistake instruments for voices, and lead vocals for backing vocals. Duets, choirs, rap and heavily processed
->   voices are the hardest.
-> - Some songs work very well, others don't.
+> [!NOTE]
+> Don't expect perfect quality. An AI model takes the vocals out of the finished song while it plays. Some songs work very
+> well, some don't.
 >
-> This is an early hobby project, tested on one phone. Expect bugs.
+> This is an early hobby project, tested on 2 devices.
 
 ## Features
 
@@ -34,9 +30,13 @@
 
 - **Spotify Premium**
 - Android 8 or newer
-- A phone with a fast GPU and plenty of memory: karaoke uses about 1 GB while music plays. It has been tested on one
-  phone so far, with a MediaTek Dimensity (MT6989), which runs it about 5 times faster than needed. Slower phones fall
-  back to a simpler mode, or say they're too slow.
+- A phone with a fast GPU and plenty of memory: karaoke uses up to about 1 GB while music plays. Slower phones fall back to
+  a simpler mode, or say they're too slow.
+
+| Tested on | Chip | Speed (above 1x keeps up) |
+|---|---|---|
+| realme RMX5061 | MediaTek Dimensity (MT6989) | 5.4x |
+| Xiaomi Mi 11 | Snapdragon 888 | 2.9x |
 
 Karaoke works on music played by your phone, not when Outify Karaoke Mod controls another device.
 

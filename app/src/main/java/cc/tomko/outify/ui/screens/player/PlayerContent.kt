@@ -143,10 +143,12 @@ fun PlayerContent(
             isPlaying = isPlaying,
             modifier = modifier,
         ) {
-            // Only for music played by this phone, and not for podcasts: there the voice is all there is.
-            if (playback.owner != PlaybackOwner.REMOTE && audio?.isEpisode() != true) {
+            // Not for podcasts: there the voice is all there is.
+            if (audio?.isEpisode() != true) {
                 KaraokeControl(
                     state = karaoke,
+                    playsElsewhere = playback.owner == PlaybackOwner.REMOTE,
+                    onChooseDevice = { GlobalPopupController.show(PopupSpec.PlaybackDevices()) },
                     preparing = playback.isPreparing,
                     onEnabledChange = viewModel::setKaraoke,
                     onStrengthChange = viewModel::setKaraokeStrength,

@@ -642,6 +642,7 @@
     <string name="karaoke_strength">How much of the vocals to remove</string>
     <string name="karaoke_percent">%1$d%%</string>
     <string name="karaoke_remove_backing">Remove backing vocals</string>
+    <string name="karaoke_plays_elsewhere">Playing on another device. Tap to play here.</string>
     <string name="karaoke_not_available">Karaoke doesn\'t work on this phone</string>
     <string name="karaoke_too_slow">This phone is too slow for karaoke</string>
 </resources>

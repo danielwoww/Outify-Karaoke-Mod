@@ -304,12 +304,14 @@ class KaraokeStream(private val limit: Int = LIMIT, private val maxWaitMs: Long 
         return Math.round(mixed * 32768f).coerceIn(-32768, 32767).toShort()
     }
 
-    /** Whether there's a piece to take vocals out of. The end of a track isn't a full piece: it waits for the next track
-     * to fill it up, as long as there's other music to play. */
+    /**
+     * Whether there's a piece to take vocals out of. The end of a track isn't a full piece. It waits for the next track to
+     * fill it up, but only while there's enough other music to play: a slow phone needs seconds for a piece.
+     */
     private fun ready(): Boolean {
         if (!enabled || decoded == done) return false
         if (!isMusic(uriAt(done))) return true
-        return decoded >= done - Piece.TRIM + Piece.LENGTH || (trackEnded && done - played < LOW)
+        return decoded >= done - Piece.TRIM + Piece.LENGTH || over || (trackEnded && done - played < LOW)
     }
 
     /** Leaves the vocals in, from [done] on. */
@@ -390,7 +392,7 @@ class KaraokeStream(private val limit: Int = LIMIT, private val maxWaitMs: Long 
         private const val RING = 1 shl 20 // 24 seconds
         private const val MASK = (RING - 1).toLong()
         private const val DRAIN = Piece.SAMPLE_RATE / 10
-        private const val LOW = 2 * Piece.SAMPLE_RATE
+        private const val LOW = 5 * Piece.SAMPLE_RATE
         private const val SAME_PLACE_MS = 250L
         private const val GAIN_STEP = 1f / 1000
     }
