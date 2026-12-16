@@ -204,7 +204,7 @@ pub fn init_spirc_container() {
     CURRENT_TRACK.get_or_init(|| Mutex::new(None));
     CURRENT_CONTEXT.get_or_init(|| Mutex::new(None));
     BITRATE.get_or_init(|| Mutex::new(Bitrate::Bitrate320));
-    DEVICE_NAME.get_or_init(|| Mutex::new("Outify".to_string()));
+    DEVICE_NAME.get_or_init(|| Mutex::new("Outify Karaoke".to_string()));
     RESTART_LOCK.get_or_init(|| tokio::sync::Mutex::new(()));
     PENDING_COMMAND.get_or_init(|| Mutex::new(None));
 }
@@ -277,9 +277,12 @@ impl SpircRuntime {
         let player = Player::new(
             player_config,
             session.clone(),
-            mixer_impl.get_soft_volume(),
+            // Android sets the volume. Applying it here as well made it count twice, and while karaoke is on a change
+            // would be heard only seconds later.
+            Box::new(mixer::NoOpVolume),
             move || sink_builder(None, audio_format),
         );
+        crate::playback::watch_stream(player.get_player_event_channel());
 
         let connect_config = ConnectConfig {
             name: device_name,
@@ -712,6 +715,7 @@ fn pending_command_expired(generation: u64) -> Option<&'static str> {
 
 // Handles each player event accordingly
 fn handle_event(event: PlayerEvent, generation: u64) {
+    crate::playback::forward_stream_events();
     match event {
         PlayerEvent::Playing {
             play_request_id: _,
@@ -882,7 +886,7 @@ fn current_settings() -> RuntimeSettings {
             .get()
             .and_then(|m| m.lock().ok())
             .map(|n| n.clone())
-            .unwrap_or_else(|| "Outify".to_string()),
+            .unwrap_or_else(|| "Outify Karaoke".to_string()),
         gapless: GAPLESS.load(Ordering::Relaxed),
         normalisation: NORMALISE_AUDIO.load(Ordering::Relaxed),
         bitrate,

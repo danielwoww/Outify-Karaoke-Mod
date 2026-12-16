@@ -39,8 +39,8 @@ class AboutViewModel : ViewModel() {
 
 object UpdateChecker {
     private const val LATEST_RELEASE_API =
-        "https://api.github.com/repos/iTomKo/Outify/releases/latest"
-    private const val FALLBACK_PAGE = "https://github.com/iTomKo/Outify/releases/latest"
+        "https://api.github.com/repos/danielwoww/Outify-Karaoke-Mod/releases/latest"
+    private const val FALLBACK_PAGE = "https://github.com/danielwoww/Outify-Karaoke-Mod/releases/latest"
 
     /** Blocking, call from Dispatchers.IO. */
     fun check(currentVersion: String): UpdateState = try {
@@ -54,7 +54,7 @@ object UpdateChecker {
             connectTimeout = 10_000
             readTimeout = 10_000
             // GitHub's API rejects requests without a User-Agent
-            setRequestProperty("User-Agent", "Outify")
+            setRequestProperty("User-Agent", "Outify-Karaoke-Mod")
             setRequestProperty("Accept", "application/vnd.github+json")
         }
 
@@ -78,7 +78,10 @@ object UpdateChecker {
         }
     }
 
-    /** Compares dotted numeric versions, ignoring a leading "v" and any "-suffix" / "+build". */
+    /**
+     * Compares versions like "v2.1.0-karaoke.2": first the Outify version, then this mod's own number. Anything else
+     * after a "-" or "+" is ignored.
+     */
     internal fun isNewer(latest: String, current: String): Boolean {
         val a = parse(latest)
         val b = parse(current)
@@ -87,8 +90,11 @@ object UpdateChecker {
             val y = b.getOrElse(i) { 0 }
             if (x != y) return x > y
         }
-        return false
+        return mod(latest) > mod(current)
     }
+
+    private fun mod(version: String): Int =
+        Regex("-karaoke\\.(\\d+)").find(version)?.groupValues?.get(1)?.toIntOrNull() ?: 0
 
     private fun parse(version: String): List<Int> =
         version.trim()

@@ -21,6 +21,8 @@ import cc.tomko.outify.core.model.Track
 import cc.tomko.outify.core.model.asInt
 import cc.tomko.outify.core.model.toPlayableAudio
 import cc.tomko.outify.core.spirc.SpircWrapper
+import cc.tomko.outify.karaoke.KaraokeController
+import cc.tomko.outify.karaoke.KaraokeStream
 import cc.tomko.outify.data.repository.SettingsRepository
 import cc.tomko.outify.playback.callbacks.PlayerEventCallback
 import cc.tomko.outify.playback.model.RepeatMode
@@ -39,7 +41,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -51,8 +52,6 @@ import javax.inject.Singleton
 import kotlin.time.DurationUnit
 import kotlin.time.toDuration
 
-private const val SPEED_SAVE_DEBOUNCE_MS = 400L
-
 @Singleton
 @UnstableApi
 class Player @Inject constructor(
@@ -62,6 +61,7 @@ class Player @Inject constructor(
     val json: Json,
     val imageLoader: ImageLoader,
     private val settingsRepository: SettingsRepository,
+    private val karaoke: KaraokeController,
 ) : SimpleBasePlayer(application.mainLooper) {
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
@@ -80,6 +80,18 @@ class Player @Inject constructor(
     /** Last play state the native player reported, including while playback was not local. */
     @Volatile
     private var nativePlaying = false
+
+    /** Details of the last few tracks the decoder started. While karaoke is on, they're shown only when heard. */
+    private val decodedAudio = object : LinkedHashMap<String, PlayableAudio>() {
+        override fun removeEldestEntry(eldest: Map.Entry<String, PlayableAudio>) = size > 8
+    }
+
+    /** Remembers the details of a track the decoder started, and shows them if it's the one being heard. Main thread. */
+    private fun decoded(uri: String, audio: PlayableAudio) {
+        decodedAudio[uri] = audio
+        val heard = karaoke.stream.heard
+        if (heard == null || heard.uri == uri) stateHolder.setAudio(audio)
+    }
 
     var engine: AudioEngine =
         AudioEngine(
@@ -106,7 +118,7 @@ class Player @Inject constructor(
                             }
                             track.toPlayableAudio()
                         }
-                        stateHolder.setAudio(audio)
+                        decoded(spotify_uri, audio)
                     }
                 }
 
@@ -118,7 +130,10 @@ class Player @Inject constructor(
                     val generation = stateHolder.captureLocalEvent()
                     scope.launch {
                         if (!stateHolder.acceptsLocalEvent(generation)) return@launch
-                        stateHolder.seekTo(position_ms.toDuration(DurationUnit.MILLISECONDS))
+                        // While karaoke is on, the decoder is ahead: onHeard tells the position.
+                        if (karaoke.stream.heard == null) {
+                            stateHolder.seekTo(position_ms.toDuration(DurationUnit.MILLISECONDS))
+                        }
 
                         if (spotify_uri.startsWith("spotify:episode:") && stateHolder.needsLocalMetadata(
                                 spotify_uri
@@ -134,7 +149,7 @@ class Player @Inject constructor(
                                 )
                                 null
                             }
-                            episode?.let { stateHolder.setAudio(it.toPlayableAudio()) }
+                            episode?.let { decoded(spotify_uri, it.toPlayableAudio()) }
                         } else if (spotify_uri.startsWith("spotify:track:") && stateHolder.needsLocalMetadata(
                                 spotify_uri
                             )
@@ -145,7 +160,7 @@ class Player @Inject constructor(
                                 Log.w("Player", "Failed to decode track JSON in position update", e)
                                 null
                             }
-                            track?.let { stateHolder.setAudio(it.toPlayableAudio()) }
+                            track?.let { decoded(spotify_uri, it.toPlayableAudio()) }
                         }
 
                         invalidateState()
@@ -159,6 +174,8 @@ class Player @Inject constructor(
                     if (!stateHolder.localPlaybackAllowed) {
                         engine.pause(); return
                     }
+                    // The decoder has finished the last track, but its end is still to be heard: see onFinished.
+                    if (!playing && karaoke.stream.playingOut && stateHolder.playbackIntent.canPlay) return
                     if (!playing || !stateHolder.playbackIntent.canPlay) engine.pause()
                     scope.launch {
                         if (!stateHolder.acceptsLocalEvent(generation)) return@launch
@@ -202,7 +219,33 @@ class Player @Inject constructor(
                         settingsRepository.setRepeatMode(context, track)
                     }
                 }
-            }, stateHolder
+            },
+            stateHolder,
+            karaoke.stream,
+            object : HeardCallback {
+                override fun onHeard(place: KaraokeStream.Place) {
+                    val generation = stateHolder.captureLocalEvent()
+                    scope.launch {
+                        if (!stateHolder.acceptsLocalEvent(generation)) return@launch
+                        if (stateHolder.state.value.currentAudio?.uri != place.uri) {
+                            decodedAudio[place.uri]?.let(stateHolder::setAudio)
+                        }
+                        stateHolder.seekTo(place.positionMs.toDuration(DurationUnit.MILLISECONDS))
+                        stateHolder.setPreparing(place.preparing)
+                        invalidateState()
+                    }
+                }
+
+                override fun onFinished() {
+                    val generation = stateHolder.captureLocalEvent()
+                    scope.launch {
+                        if (!stateHolder.acceptsLocalEvent(generation)) return@launch
+                        engine.pause()
+                        stateHolder.setPlaying(false)
+                        invalidateState()
+                    }
+                }
+            },
         )
 
     private val audioFocusManager = AudioFocusManager(
@@ -237,6 +280,7 @@ class Player @Inject constructor(
     )
 
     init {
+        karaoke.skip = { engine.skipInKaraoke() }
         audioFocusManager.setAudioAttributes(PlaybackService.AUDIO_ATTRIBUTES)
         scope.launch {
             stateHolder.playbackIntent.state.collect { intent ->
@@ -251,30 +295,6 @@ class Player @Inject constructor(
                     engine.resume()
                 }
             }
-        }
-
-        // Persist playback speed across app restarts: restore the saved value,
-        // then save every change (from the slider or a media controller).
-        scope.launch {
-            // localSpeed, not state.playbackSpeed: while another Connect device owns
-            // playback the state shows that device's speed, which must not be saved.
-            val initial = stateHolder.localSpeed.value
-            val saved = settingsRepository.playbackSpeed.first()
-            // Don't overwrite a speed the user already changed while the setting loaded.
-            if (stateHolder.localSpeed.value == initial && saved != initial) {
-                stateHolder.setSpeed(saved)
-                invalidateState()
-            }
-            var lastSaved = saved
-            stateHolder.localSpeed
-                .collectLatest { speed ->
-                    if (speed == lastSaved) return@collectLatest
-                    // Debounce: dragging the slider emits every 0.05 step, but only the
-                    // value it settles on needs to be written to disk.
-                    delay(SPEED_SAVE_DEBOUNCE_MS)
-                    settingsRepository.setPlaybackSpeed(speed)
-                    lastSaved = speed
-                }
         }
 
         scope.launch {
@@ -297,6 +317,7 @@ class Player @Inject constructor(
                     Log.i("OutifyPause", "localPlaybackAllowed=$lastAllowed playing=${state.isPlaying} audio=${state.currentAudio?.uri}")
                 }
                 if (!stateHolder.localPlaybackAllowed) {
+                    karaoke.stream.clear()
                     engine.pause()
                     audioFocusManager.updateAudioFocus(false, STATE_IDLE)
                 }
@@ -404,7 +425,7 @@ class Player @Inject constructor(
                 .build()
         )
 
-        val playbackState = if (ps.isBuffering) STATE_BUFFERING else STATE_READY
+        val playbackState = if (ps.isBuffering || ps.isPreparing) STATE_BUFFERING else STATE_READY
 
         return State.Builder()
             .setAudioAttributes(PlaybackService.AUDIO_ATTRIBUTES)
@@ -492,19 +513,6 @@ class Player @Inject constructor(
             spirc.shuffle(shuffleModeEnabled)
         }
         return Futures.immediateVoidFuture()
-    }
-
-    override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
-        setSpeed(playbackParameters.speed)
-        return Futures.immediateVoidFuture()
-    }
-
-    fun setSpeed(speed: Float) {
-        if (!stateHolder.localPlaybackAllowed) return
-        scope.launch {
-            stateHolder.setSpeed(speed)
-            invalidateState()
-        }
     }
 
     override fun handlePrepare(): ListenableFuture<*> {

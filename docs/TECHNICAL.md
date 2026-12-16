@@ -1,82 +1,26 @@
-# Outify Nightcore Mod
+# Outify Karaoke Mod: technical details
 
-A fork of [iTomKo/Outify](https://github.com/iTomKo/Outify) (currently based on **Outify
-2.1.0**) that adds nightcore-style playback speed, plus a set of playback fixes.
+Outify Karaoke Mod is a fork of [iTomKo/Outify](https://github.com/iTomKo/Outify) (based on **Outify 2.1.0**), by way of
+[Outify Nightcore Mod](https://github.com/danielwoww/Outify-Nightcore-Mod): its playback fixes are here, its speed slider
+isn't.
 
-<p align="center">
-  <img src="images/nightcore-player.jpg" alt="Player with the speed slider on the album art" width="300">
-</p>
+## Karaoke
 
-## Download
+1. librespot decodes up to 12 seconds ahead. `rust/librespot-ffi/src/playback.rs` puts its events in exact order with the
+   audio, and `KaraokeStream` keeps both.
+2. `VoiceRemover` takes 5.9 seconds at a time. Kim Vocal 2 finds all the voices, and KARA 2 splits those into lead and
+   backing vocals. They run on the GPU through LiteRT. If both are too much for a phone, it uses only KARA 2, on the GPU or
+   else on the CPU, and the backing vocals can't be removed.
+3. The song, the version without lead vocal and the one without any voice are mixed when they're played, so the slider and
+   the backing vocals button work at once.
+4. The models stay ready for 5 minutes after the music stops, and are then cleared from memory. Music that was already
+   worked on is kept, so playing again starts at once while they load.
+5. The lyrics, title and progress bar follow what's heard, not librespot. *Next*, *Previous* and seeking take into account
+   that librespot can already be in the next track.
 
-Get the latest APK from the
-[Releases page](https://github.com/danielwoww/Outify-Nightcore-Mod/releases/latest):
+The debug app has a speed test with its own icon, and `PlaybackTestActivity` runs playback without Spotify.
 
-| APK | For |
-|---|---|
-| `…-arm64-v8a.apk` | most phones |
-| `…-armeabi-v7a.apk` | older 32-bit phones |
-| `…-universal.apk` | either (larger download) |
-
-`SHA256SUMS.txt` lists the checksums of the APKs.
-
-**Installing:** release APKs are signed with this fork's own key (certificate SHA-256
-`820b607080e4c077580b34505cc9ad6b9a28890b3b15d75a2655e5d7a70006e7`). Android won't let them
-update the official Outify app or a self-built debug version, so uninstall that first. You
-will have to log in again.
-
-Like Outify, this mod requires **Spotify Premium**.
-
-## Features
-
-- **Nightcore playback speed:** changing the speed raises (or lowers) tempo *and* pitch
-  together, like speeding up a record. Upstream Outify keeps the pitch the same.
-- **Speed slider:** an always-visible 0.5x – 3x slider on the album art. It snaps to 0.05
-  steps, the speed changes live while dragging, and tapping the speed label resets to 1x.
-- **Speed is remembered** across app restarts and updates.
-- **Reliable playback on this phone:** when Outify is the playback device, song taps and
-  play / next / previous / seek are never silently dropped because librespot still thinks
-  another device is active. While another device (PC, speaker) is actually playing, Outify
-  controls that device instead (upstream's Connect remote control, since 2.1.0). Nightcore
-  speed only applies to audio played on this phone, so pick Outify under *Playback devices*
-  to play here. The speed slider always shows this phone's speed.
-- **Playback stability fixes:** no more random stops, no ANR kill while waiting for
-  playback, and no dropouts at high speeds. See below.
-- **Spotify Connect fixes:** Outify keeps one entry in Spotify's device list, handing
-  playback to Outify from another device works reliably, and *Play next* no longer makes
-  the current song jump back.
-
-## Technical details
-
-### Nightcore playback speed
-Upstream Outify uses Media3's `SonicAudioProcessor`, which changes speed while keeping the
-pitch (time-stretch). This mod removes Sonic and *resamples* instead.
-
-`playback/AudioEngine.kt`:
-- **Preferred path:** `AudioTrack.setPlaybackRate(sampleRate * speed)`. Android's own
-  resampler does the work. It sounds good and costs no CPU or allocations.
-- **Fallback:** some devices reject rates above ~2x their native output rate. In that case a
-  software linear-interpolation resampler is used. It keeps its fractional position and the
-  last frame between PCM chunks so there are no clicks at chunk boundaries, and it reuses
-  its output buffer.
-- The `AudioTrack` buffer is sized for the maximum speed. At N x the track drains N times
-  faster, and a 1x-sized buffer underran at 3x.
-
-`playback/Player.kt` reports `PlaybackParameters(speed, pitch = speed)` to media controllers.
-
-### Speed slider
-`ui/screens/player/PlaybackSpeedControl.kt` replaces upstream's preset buttons and
-custom-speed sheet with the slider. `ui/screens/player/PlayerContent.kt` shows it on the
-album art permanently, so it no longer needs a tap on the cover to appear.
-
-### Speed is remembered
-The speed is stored in DataStore (`playback_speed` in `SettingsRepository`). `Player`
-restores it on startup without overwriting a speed the user already changed while it
-loaded. It saves changes debounced, so dragging the slider writes once when it settles.
-Since upstream 2.1.0 rebuilds `PlaybackState` whenever Connect ownership changes, the speed
-lives in its own `PlaybackStateHolder.localSpeed` flow. Every state not owned by a remote
-device gets that speed, `AudioEngine` and the persistence read it directly, and a remote
-device's speed is never saved over it.
+## Playback fixes
 
 ### Reliable playback on this phone
 librespot ignores every command except Activate/Transfer while another Spotify Connect
@@ -175,8 +119,8 @@ Prerequisites:
 
 ### 1. Clone
 ```bash
-git clone --recurse-submodules https://github.com/danielwoww/Outify-Nightcore-Mod
-cd Outify-Nightcore-Mod
+git clone --recurse-submodules https://github.com/danielwoww/Outify-Karaoke-Mod
+cd Outify-Karaoke-Mod
 ```
 
 ### 2. Spotify credentials
@@ -280,10 +224,11 @@ can't update it in place, so the app must be uninstalled first.
 ever misused, rotate the secret in the Spotify developer dashboard and rebuild.
 
 ### 7. Publishing a release
-Tags follow `v<upstream version>-nightcore.<n>`, e.g. `v2.1.0-nightcore.1`.
+Tags follow `v<Outify version>-karaoke.<n>`, e.g. `v2.1.0-karaoke.1`, the same as the version in `app/build.gradle.kts`
+(raise `modVersion` for each release). The app looks for updates in the latest release and compares both numbers.
 ```bash
-git tag -a v2.0.0-nightcore.2 -m "..." && git push origin v2.0.0-nightcore.2
-gh release create v2.0.0-nightcore.2 --title "..." --notes-file notes.md <apks> SHA256SUMS.txt
+git tag -a v2.1.0-karaoke.1 -m "..." && git push origin v2.1.0-karaoke.1
+gh release create v2.1.0-karaoke.1 --title "..." --notes-file notes.md <apks> SHA256SUMS.txt
 ```
 
 ## Keeping up with upstream

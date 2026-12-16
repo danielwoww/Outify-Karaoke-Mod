@@ -6,7 +6,7 @@ body:
     - type: markdown
       attributes:
           value: |
-              Thanks for taking the time to fill out this UI bug report! This tracker is for Outify Nightcore Mod; problems that also happen in the official Outify app belong at https://github.com/iTomKo/Outify/issues. If this is a security issue, don't post it here, contact @danielwoww privately instead.
+              Thanks for taking the time to fill out this UI bug report! This tracker is for Outify Karaoke Mod; problems that also happen in the official Outify app belong at https://github.com/iTomKo/Outify/issues. If this is a security issue, don't post it here, contact @danielwoww privately instead.
 
     - type: textarea
       attributes:

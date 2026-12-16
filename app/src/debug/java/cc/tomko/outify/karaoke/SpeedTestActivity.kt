@@ -38,7 +38,7 @@ import kotlinx.coroutines.launch
  * Debug builds only: can this phone take out the lead vocal while a song plays?
  *
  * Has its own icon, and needs no Spotify login. Over USB:
- * adb shell am start -n io.github.danielwoww.karaokify/cc.tomko.outify.karaoke.SpeedTestActivity --ez start true
+ * adb shell am start -n io.github.danielwoww.outify.karaoke/cc.tomko.outify.karaoke.SpeedTestActivity --ez start true
  * and add --es only GPU (or CPU) to test just that.
  */
 class SpeedTestActivity : ComponentActivity() {
@@ -55,11 +55,11 @@ class SpeedTestActivity : ComponentActivity() {
         }
         if (savedInstanceState == null && intent.getBooleanExtra("start", false)) {
             val only = intent.getStringExtra("only")
-            start(Kara2Hardware.entries.filter { only == null || it.name == only })
+            start(MdxHardware.entries.filter { only == null || it.name == only })
         }
     }
 
-    private fun start(which: List<Kara2Hardware> = Kara2Hardware.entries) {
+    private fun start(which: List<MdxHardware> = MdxHardware.entries) {
         if (status != null) return
         results.clear()
         status = "Starting"
@@ -107,10 +107,10 @@ class SpeedTestActivity : ComponentActivity() {
                         Text("%.1fx real time".format(Locale.US, result.speedAtEnd), style = MaterialTheme.typography.headlineSmall)
                         Text(verdict(result))
                         Text(
-                            ("%.1fx on average, %.1fx at the end. A chunk takes %d ms (model %d, audio %d), the slowest %d ms. " +
-                                "Ready in %d s. Same as the CPU's answer to %.0f dB. Heat: %s.").format(
-                                Locale.US, result.speed, result.speedAtEnd, result.modelMs + result.audioMs, result.modelMs,
-                                result.audioMs, result.slowestChunkMs, result.setupMs / 1000, result.similarityDb, result.heat,
+                            ("%.1fx on average, %.1fx at the end. A piece takes %d ms, the slowest %d ms. Ready in %d s. " +
+                                "Same as the CPU's answer to %.0f dB. Heat: %s.").format(
+                                Locale.US, result.speed, result.speedAtEnd, result.pieceMs, result.slowestPieceMs,
+                                result.setupMs / 1000, result.similarityDb, result.heat,
                             ),
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -123,8 +123,7 @@ class SpeedTestActivity : ComponentActivity() {
     /** Playing the song and showing the app need time too, so it has to be clearly faster than real time. */
     private fun verdict(result: SpeedResult.Done) = when {
         !result.correct -> "Gives wrong results, so it can't be used"
-        result.speedAtEnd >= 3 -> "Fast enough, also with a second model for the backing vocals"
-        result.speedAtEnd >= 1.5 -> "Fast enough for the lead vocal"
+        result.speedAtEnd >= 1.5 -> "Fast enough for karaoke"
         result.speedAtEnd >= 1 -> "Only just keeps up, so it may stutter"
         else -> "Too slow to do it live"
     }

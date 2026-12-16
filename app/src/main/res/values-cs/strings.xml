@@ -158,7 +158,6 @@
     <string name="sync_in_progress">Synchronizuji...</string>
     <string name="sync_fetches_desc">Synchronizace načte tvé oblíbené skladby ze Spotify a uloží je místně. Použij ji, pokud ti v knihovně chybí některé skladby.</string>
     <string name="sync_stored_count">%1$d skladeb uložených lokálně</string>
-    <string name="player_playback_speed">Rychlost přehrávání</string>
     <string name="player_speed">Rychlost</string>
     <string name="player_speed_range_hint">Zadej hodnotu mezi %1$sx a %2$sx</string>
     <string name="player_speed_value">%1$sx</string>

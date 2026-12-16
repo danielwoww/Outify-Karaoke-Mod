@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Refresh
@@ -65,9 +66,19 @@ import cc.tomko.outify.ScreenBottomPadding
 import cc.tomko.outify.ui.viewmodel.AboutViewModel
 import cc.tomko.outify.ui.viewmodel.UpdateState
 
-private const val DEVELOPER = "TomKo"
-private const val GITHUB_URL = "https://github.com/iTomKo/Outify"
-private const val GITHUB_DISPLAY = "github.com/iTomKo/Outify"
+private const val DEVELOPER = "danielwoww"
+private const val GITHUB_URL = "https://github.com/danielwoww/Outify-Karaoke-Mod"
+private const val GITHUB_DISPLAY = "github.com/danielwoww/Outify-Karaoke-Mod"
+
+/** What this app is built on: name, who made it, licence, page. */
+private val CREDITS = listOf(
+    Credit("Outify", "TomKo, GPL-3.0", "https://github.com/iTomKo/Outify"),
+    Credit("librespot", "librespot-org, MIT", "https://github.com/librespot-org/librespot"),
+    Credit("Kim Vocal 2", "Kimberley Jensen", "https://github.com/KimberleyJensen"),
+    Credit("UVR MDX-NET Karaoke 2", "Ultimate Vocal Remover, MIT", "https://github.com/Anjok07/ultimatevocalremovergui"),
+)
+
+private data class Credit(val name: String, val by: String, val url: String)
 
 private sealed interface AboutItem {
     data class Info(val label: String, val value: String) : AboutItem
@@ -174,6 +185,21 @@ fun AboutScreen(
             }
 
             item {
+                AboutSection(
+                    title = stringResource(R.string.about_credits),
+                    icon = Icons.Rounded.Favorite,
+                    items = CREDITS.map { credit ->
+                        AboutItem.Link(
+                            icon = Icons.Rounded.Code,
+                            label = credit.name,
+                            sub = credit.by,
+                            onClick = { onOpenUrl(credit.url) }
+                        )
+                    }
+                )
+            }
+
+            item {
                 Spacer(Modifier.height(ScreenBottomPadding))
             }
         }
@@ -208,14 +234,14 @@ private fun Hero(modifier: Modifier = Modifier) {
         ) {
             Icon(
                 imageVector = MyIcons.Logo,
-                contentDescription = "Outify",
+                contentDescription = "Outify Karaoke",
                 tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(52.dp)
             )
         }
 
         Text(
-            text = "Outify",
+            text = "Outify Karaoke",
             style = MaterialTheme.typography.displaySmallEmphasized,
             color = MaterialTheme.colorScheme.onSurface
         )

@@ -164,7 +164,7 @@ pub extern "system" fn Java_cc_tomko_outify_core_spirc_Spirc_requestRestart(
             Ok(s) => s.into(),
             Err(e) => {
                 warn!("jni get_string failed for restart device name: {e}");
-                "Outify".to_string()
+                "Outify Karaoke".to_string()
             }
         };
 

@@ -16,24 +16,23 @@ private const val TAG = "KaraokeSpeedTest"
 /** How long each kind of hardware keeps going. Live separation never stops, so a phone that heats up has to show it. */
 private const val RUN_MS = 60_000L
 
-/** Seconds of music each chunk adds. */
-private const val STEP_SECONDS = Kara2Spectrum.STEP.toDouble() / Kara2Spectrum.SAMPLE_RATE
+/** Seconds of music each piece adds. */
+private const val PIECE_SECONDS = KaraokeStream.ADVANCE.toDouble() / Piece.SAMPLE_RATE
 
 sealed interface SpeedResult {
-    val hardware: Kara2Hardware
+    val hardware: MdxHardware
 
-    data class Failed(override val hardware: Kara2Hardware, val reason: String) : SpeedResult
+    data class Failed(override val hardware: MdxHardware, val reason: String) : SpeedResult
 
-    /** Speeds are times real time, for the whole job (spectrum, model, and back to audio). Above 1 it keeps up. */
+    /** Speeds are times real time, for the whole job (both models). Above 1 it keeps up. */
     data class Done(
-        override val hardware: Kara2Hardware,
+        override val hardware: MdxHardware,
         val setupMs: Long,
-        val chunks: Int,
+        val pieces: Int,
         val speed: Double,
         val speedAtEnd: Double,
-        val slowestChunkMs: Long,
-        val modelMs: Long,
-        val audioMs: Long,
+        val pieceMs: Long,
+        val slowestPieceMs: Long,
         val similarityDb: Double,
         val heat: String,
     ) : SpeedResult {
@@ -44,24 +43,25 @@ sealed interface SpeedResult {
 
 object SpeedTest {
     /** Tests these kinds of hardware in turn. [progress] gets a line to show. */
-    suspend fun run(context: Context, which: List<Kara2Hardware>, progress: (String) -> Unit, result: (SpeedResult) -> Unit) {
+    suspend fun run(context: Context, which: List<MdxHardware>, progress: (String) -> Unit, result: (SpeedResult) -> Unit) {
         Log.i(TAG, "phone=${Build.MANUFACTURER} ${Build.MODEL} chip=${chip()} android=${Build.VERSION.SDK_INT}")
-        val left = music(1)
-        val right = music(2)
-        progress("Getting the model ready")
-        // What the answer should be: from the CPU, which runs the model as it was made.
+        val work = KaraokeStream.Work()
+        music(1).copyInto(work.left)
+        music(2).copyInto(work.right)
+        progress("Getting the models ready")
+        // What the answer should be: from the CPU, which runs the models as they were made.
         val reference = try {
-            Kara2Hardware.CPU.open(context).use { separate(it, left, right) }
+            VoiceRemover(context, MdxHardware.CPU, backingToo = true).use { answer(it, work) }
         } catch (e: Throwable) {
             Log.e(TAG, "reference failed", e)
-            result(SpeedResult.Failed(Kara2Hardware.CPU, describe(e)))
+            result(SpeedResult.Failed(MdxHardware.CPU, describe(e)))
             return
         }
         for (hardware in which) {
             currentCoroutineContext().ensureActive()
-            progress("${hardware.label}: getting ready (this can take a few minutes)")
+            progress("${hardware.label}: getting ready")
             val outcome = try {
-                test(context, hardware, left, right, reference, progress)
+                test(context, hardware, work, reference, progress)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) { // a missing library is an Error
@@ -75,68 +75,49 @@ object SpeedTest {
     }
 
     private suspend fun test(
-        context: Context, hardware: Kara2Hardware, left: FloatArray, right: FloatArray, reference: FloatArray,
-        progress: (String) -> Unit,
+        context: Context, hardware: MdxHardware, work: KaraokeStream.Work, reference: FloatArray, progress: (String) -> Unit,
     ): SpeedResult {
         val opened = SystemClock.elapsedRealtime()
-        hardware.open(context).use { engine ->
-            val similarity = similarityDb(reference, separate(engine, left, right)) // the first run also warms up
+        VoiceRemover(context, hardware, backingToo = true).use { remover ->
+            val similarity = similarityDb(reference, answer(remover, work)) // the first run also warms up
             val setup = SystemClock.elapsedRealtime() - opened
-
-            val spectrum = Kara2Spectrum(engine.layout)
-            val values = FloatArray(Kara2Spectrum.SIZE)
-            val outLeft = FloatArray(Kara2Spectrum.CHUNK)
-            val outRight = FloatArray(Kara2Spectrum.CHUNK)
-            val model = mutableListOf<Long>()
-            val total = mutableListOf<Long>()
+            val times = mutableListOf<Long>()
             val start = SystemClock.elapsedRealtime()
-            while (SystemClock.elapsedRealtime() - start < RUN_MS || total.size < 3) {
+            while (SystemClock.elapsedRealtime() - start < RUN_MS || times.size < 3) {
                 currentCoroutineContext().ensureActive()
                 progress("${hardware.label}: ${(SystemClock.elapsedRealtime() - start) / 1000} of ${RUN_MS / 1000} seconds")
                 val a = System.nanoTime()
-                spectrum.analyse(left, right, values)
-                val b = System.nanoTime()
-                engine.run(values, values)
-                val c = System.nanoTime()
-                spectrum.synthesise(values, outLeft, outRight)
-                total += System.nanoTime() - a
-                model += c - b
+                remover.remove(work)
+                times += System.nanoTime() - a
             }
-            val tail = total.takeLast(maxOf(1, total.size / 4))
             return SpeedResult.Done(
                 hardware = hardware,
                 setupMs = setup,
-                chunks = total.size,
-                speed = STEP_SECONDS * 1e9 / total.average(),
-                speedAtEnd = STEP_SECONDS * 1e9 / tail.average(),
-                slowestChunkMs = total.max() / 1_000_000,
-                modelMs = (model.average() / 1e6).toLong(),
-                audioMs = ((total.average() - model.average()) / 1e6).toLong(),
+                pieces = times.size,
+                speed = PIECE_SECONDS * 1e9 / times.average(),
+                speedAtEnd = PIECE_SECONDS * 1e9 / times.takeLast(maxOf(1, times.size / 4)).average(),
+                pieceMs = (times.average() / 1e6).toLong(),
+                slowestPieceMs = times.max() / 1_000_000,
                 similarityDb = similarity,
                 heat = heat(context),
             )
         }
     }
 
-    /** One chunk through [engine]: the part that would be played, left then right. */
-    private fun separate(engine: Kara2Engine, left: FloatArray, right: FloatArray): FloatArray {
-        val spectrum = Kara2Spectrum(engine.layout)
-        val values = FloatArray(Kara2Spectrum.SIZE)
-        spectrum.analyse(left, right, values)
-        engine.run(values, values)
-        val outLeft = FloatArray(Kara2Spectrum.CHUNK)
-        val outRight = FloatArray(Kara2Spectrum.CHUNK)
-        spectrum.synthesise(values, outLeft, outRight)
-        val kept = Kara2Spectrum.TRIM until Kara2Spectrum.CHUNK - Kara2Spectrum.TRIM
-        return outLeft.sliceArray(kept) + outRight.sliceArray(kept)
+    /** One piece through both models: the part that would be played. */
+    private fun answer(remover: VoiceRemover, work: KaraokeStream.Work): FloatArray {
+        remover.remove(work)
+        val kept = Piece.TRIM until Piece.LENGTH - Piece.TRIM
+        return work.karaokeLeft.sliceArray(kept) + work.karaokeRight.sliceArray(kept) +
+            work.musicLeft.sliceArray(kept) + work.musicRight.sliceArray(kept)
     }
 
     /** Something like music: chords with overtones, and a little noise. The model's speed doesn't depend on the sound. */
     private fun music(seed: Int): FloatArray {
         val random = Random(seed)
         val notes = List(4) { 110.0 * (it + 2) * (1 + random.nextDouble() * 0.02) }
-        return FloatArray(Kara2Spectrum.CHUNK) { i ->
-            val t = i.toDouble() / Kara2Spectrum.SAMPLE_RATE
+        return FloatArray(Piece.LENGTH) { i ->
+            val t = i.toDouble() / Piece.SAMPLE_RATE
             var x = 0.0
             for (hz in notes) for (overtone in 1..5) x += sin(2 * PI * hz * overtone * t) / overtone
             (0.06 * x * (0.6 + 0.4 * sin(2 * PI * 2 * t)) + 0.02 * (random.nextDouble() - 0.5)).toFloat()

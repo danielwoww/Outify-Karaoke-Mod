@@ -23,6 +23,8 @@ data class PlaybackState(
     val shuffleEnabled: Boolean = false,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = true,
+    /** Karaoke is taking out the vocals of the music that comes next, so nothing is heard yet. */
+    val isPreparing: Boolean = false,
     val isActiveDevice: Boolean = false,
     val volume: Int = 65_535,
 )

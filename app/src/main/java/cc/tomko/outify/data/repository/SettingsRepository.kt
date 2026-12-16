@@ -38,6 +38,9 @@ class SettingsRepository @Inject constructor(
         val REPEAT = booleanPreferencesKey("repeat")
         val REPEAT_TRACK = booleanPreferencesKey("repeat_track")
         val GAPLESS = booleanPreferencesKey("gapless")
+        val KARAOKE_ENABLED = booleanPreferencesKey("karaoke_enabled")
+        val KARAOKE_STRENGTH = floatPreferencesKey("karaoke_strength")
+        val KARAOKE_KEEP_BACKING = booleanPreferencesKey("karaoke_keep_backing")
         val NORMALIZE_AUDIO = booleanPreferencesKey("normalized_audio")
 
         /**
@@ -52,7 +55,6 @@ class SettingsRepository @Inject constructor(
         val SMART_TRANSFER = booleanPreferencesKey("smart_transfer")
         val BITRATE = stringPreferencesKey("bitrate")
         val CROSSFADE_MILLIS = intPreferencesKey("crossfade_millis")
-        val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
         val DEVICE_NAME = stringPreferencesKey("device_name")
 
         val USER_ID = stringPreferencesKey("user_id")
@@ -231,8 +233,23 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    val playbackSpeed = dataStore.data.map {
-        it[Keys.PLAYBACK_SPEED] ?: 1f
+    val karaokeEnabled = dataStore.data.map { it[Keys.KARAOKE_ENABLED] ?: false }
+
+    /** How much of the vocals karaoke takes out, 0 to 1. */
+    val karaokeStrength = dataStore.data.map { it[Keys.KARAOKE_STRENGTH] ?: 1f }
+
+    val karaokeKeepBacking = dataStore.data.map { it[Keys.KARAOKE_KEEP_BACKING] ?: true }
+
+    suspend fun setKaraokeEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.KARAOKE_ENABLED] = enabled }
+    }
+
+    suspend fun setKaraokeStrength(strength: Float) {
+        dataStore.edit { it[Keys.KARAOKE_STRENGTH] = strength }
+    }
+
+    suspend fun setKaraokeKeepBacking(keep: Boolean) {
+        dataStore.edit { it[Keys.KARAOKE_KEEP_BACKING] = keep }
     }
 
     val shuffleEnabled = dataStore.data.map {
@@ -282,7 +299,7 @@ class SettingsRepository @Inject constructor(
     }
 
     val deviceName = dataStore.data.map {
-        it[Keys.DEVICE_NAME] ?: "Outify"
+        it[Keys.DEVICE_NAME] ?: "Outify Karaoke"
     }
 
     val showLyricsByDefault = dataStore.data.map {
@@ -311,10 +328,6 @@ class SettingsRepository @Inject constructor(
     val userId = dataStore.data.map { it[Keys.USER_ID] }
     val username = dataStore.data.map { it[Keys.USERNAME] }
     val userImageUrl = dataStore.data.map { it[Keys.USER_IMAGE_URL] }
-
-    suspend fun setPlaybackSpeed(speed: Float) {
-        dataStore.edit { it[Keys.PLAYBACK_SPEED] = speed }
-    }
 
     suspend fun setShuffle(enabled: Boolean) {
         dataStore.edit { it[Keys.SHUFFLE] = enabled }
@@ -650,7 +663,7 @@ data class PlaybackSettings(
     val smartTransfer: Boolean = true,
     val bitrate: Bitrate = Bitrate.KBPS320,
     val crossfadeMillis: Int = 5_000,
-    val deviceName: String = "Outify",
+    val deviceName: String = "Outify Karaoke",
 
     val forwardMilliseconds: Long = 15_000
 ) {

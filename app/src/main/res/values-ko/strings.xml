@@ -142,7 +142,6 @@
     <string name="sync_in_progress">동기화 중...</string>
     <string name="sync_fetches_desc">동기화는 Spotify에서 좋아요 표시한 곡을 가져와 기기에 저장합니다. 라이브러리에 곡이 누락되었을 때 사용하세요.</string>
     <string name="sync_stored_count">기기에 %1$d곡 저장됨</string>
-    <string name="player_playback_speed">재생 속도</string>
     <string name="player_speed">속도</string>
     <string name="player_speed_range_hint">%1$sx에서 %2$sx 사이의 값을 입력해 주세요</string>
     <string name="player_speed_value">%1$sx</string>

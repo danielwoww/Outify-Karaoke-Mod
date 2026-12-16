@@ -46,7 +46,7 @@ class LrcLibClient @Inject constructor(
     private val json: Json,
     @Named("lyrics") private val client: OkHttpClient,
 ) {
-    private val userAgent = "Outify/${BuildConfig.VERSION_NAME} (https://github.com/iTomKo/Outify)"
+    private val userAgent = "Outify-Karaoke-Mod/${BuildConfig.VERSION_NAME} (https://github.com/danielwoww/Outify-Karaoke-Mod)"
 
     suspend fun getLyrics(track: Track): List<LyricLine> = withContext(Dispatchers.IO) {
         val title = track.name.trim()

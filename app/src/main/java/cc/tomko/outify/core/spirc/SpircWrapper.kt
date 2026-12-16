@@ -18,6 +18,7 @@ import cc.tomko.outify.core.model.DevicesResponse
 import cc.tomko.outify.core.model.OutifyUri
 import cc.tomko.outify.data.repository.SavedQueueRepository
 import cc.tomko.outify.data.repository.SettingsRepository
+import cc.tomko.outify.karaoke.KaraokeController
 import cc.tomko.outify.playback.PlaybackStateHolder
 import cc.tomko.outify.services.PlaybackService
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -58,6 +59,7 @@ class SpircWrapper @Inject constructor(
     private val savedQueueRepository: SavedQueueRepository,
     private val json: Json,
     val connectPlayback: ConnectPlaybackMonitor,
+    private val karaoke: KaraokeController,
 ) : ISpircWrapper {
     val scope = CoroutineScope(
         Dispatchers.Main.immediate + SupervisorJob()
@@ -485,6 +487,8 @@ class SpircWrapper @Inject constructor(
         )
 
         takeOverIfInactive()
+        // While karaoke is on, librespot can already be in the next track. Go back to the one being heard first.
+        if (karaoke.stream.decoderIsAhead) previousTrack()
         return Spirc.seekTo(positionMs)
     }
 
@@ -532,6 +536,8 @@ class SpircWrapper @Inject constructor(
         if (!requireReady("playerNext")) return false
         playbackStateHolder.restorePlayer()
         routeRemote("skip_next")?.let { return it }
+        // While karaoke is on, librespot can already be in the next track: then it must not skip that one too.
+        if (karaoke.skip()) return true
         takeOverIfInactive()
         return Spirc.playerNext()
     }
@@ -544,8 +550,15 @@ class SpircWrapper @Inject constructor(
         playbackStateHolder.restorePlayer()
         routeRemote("skip_prev")?.let { return it }
         takeOverIfInactive()
-        return Spirc.playerPrevious()
+        val stream = karaoke.stream
+        val heard = stream.heard ?: return Spirc.playerPrevious()
+        // librespot goes by its own position, which is ahead of what's heard.
+        if (stream.decoderIsAhead || heard.positionMs < 3_000) return previousTrack()
+        return Spirc.seekTo(0)
     }
+
+    /** librespot restarts a track that's past 3 seconds, so go to its start first. */
+    private fun previousTrack(): Boolean = Spirc.seekTo(0) && Spirc.playerPrevious()
 
     /**
      * Gets the previous tracks from queue

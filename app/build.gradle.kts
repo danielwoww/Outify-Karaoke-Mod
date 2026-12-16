@@ -24,9 +24,11 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// The Outify version this is based on, and the number of this mod's release on top of it.
 val majorVersion = 2
 val minorVersion = 1
 val patchVersion = 0
+val modVersion = 1
 
 extensions.configure<ApplicationExtension>("android") {
     compileSdk = 37
@@ -37,13 +39,13 @@ extensions.configure<ApplicationExtension>("android") {
     }
 
     defaultConfig {
-        // Its own ID, so it installs next to Outify. The namespace stays: the Rust library looks classes up by it.
-        applicationId = "io.github.danielwoww.karaokify"
+        // Its own ID, so it installs next to Outify and the Nightcore Mod. The namespace stays: the Rust library looks classes up by it.
+        applicationId = "io.github.danielwoww.outify.karaoke"
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = majorVersion * 10_000 + minorVersion * 100 + patchVersion
-        versionName = "$majorVersion.$minorVersion.$patchVersion"
+        versionCode = (majorVersion * 10_000 + minorVersion * 100 + patchVersion) * 100 + modVersion
+        versionName = "$majorVersion.$minorVersion.$patchVersion-karaoke.$modVersion"
 
         buildConfigField(
             "String",
@@ -124,6 +126,9 @@ extensions.configure<ApplicationExtension>("android") {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    androidResources {
+        noCompress += "tflite"
     }
     packaging {
         resources {
@@ -237,8 +242,8 @@ dependencies {
     debugImplementation(libs.ui.tooling)
     debugImplementation(libs.ui.test.manifest)
 
-    // Karaoke speed test, debug builds only.
-    debugImplementation(libs.litert)
-    debugImplementation(libs.litert.gpu)
+    // Karaoke: runs the model that takes out the lead vocal.
+    implementation(libs.litert)
+    implementation(libs.litert.gpu)
     testImplementation(libs.onnxruntime)
 }

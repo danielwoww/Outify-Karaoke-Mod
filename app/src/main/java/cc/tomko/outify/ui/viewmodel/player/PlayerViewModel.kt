@@ -12,6 +12,8 @@ import cc.tomko.outify.data.dao.LikedDao
 import cc.tomko.outify.data.repository.LikedRepository
 import cc.tomko.outify.data.repository.PlayerRepository
 import cc.tomko.outify.data.repository.SettingsRepository
+import cc.tomko.outify.karaoke.KaraokeController
+import cc.tomko.outify.karaoke.KaraokeState
 import cc.tomko.outify.playback.PlaybackStateHolder
 import cc.tomko.outify.playback.model.PlaybackState
 import cc.tomko.outify.playback.model.RepeatMode
@@ -26,7 +28,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -47,7 +48,16 @@ class PlayerViewModel @Inject constructor(
     private val likedDao: LikedDao,
     private val likedRepository: LikedRepository,
     private val spClient: SpClient,
+    private val karaokeController: KaraokeController,
 ) : ViewModel() {
+    val karaoke: StateFlow<KaraokeState> = karaokeController.state
+
+    fun setKaraoke(on: Boolean) = karaokeController.setEnabled(on)
+
+    fun setKaraokeStrength(strength: Float) = karaokeController.setStrength(strength)
+
+    fun setKeepBacking(keep: Boolean) = karaokeController.setKeepBacking(keep)
+
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
@@ -99,9 +109,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<PlayerUIState> =
-        // The speed slider controls this device's Nightcore speed, so it shows the local
-        // speed even while another Connect device (with its own speed) owns playback.
-        combine(playbackStateHolder.state, playbackStateHolder.localSpeed) { state, localSpeed ->
+        playbackStateHolder.state.map { state ->
                 val audio = state.currentAudio
                 val position = state.position
                 PlayerUIState(
@@ -110,7 +118,6 @@ class PlayerViewModel @Inject constructor(
                     albumArt = audio?.getCover(CoverSize.LARGE)?.uri,
                     isPlaying = state.isPlaying,
                     isExplicit = audio?.explicit ?: false,
-                    playbackSpeed = localSpeed,
                     totalLengthMs = audio?.duration ?: 0L,
                     positionMs = position.active.inWholeMilliseconds,
                     lastUpdateTime = position.lastSync,
@@ -208,8 +215,4 @@ class PlayerViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = false
         )
-
-    fun setPlaybackSpeed(speed: Float) {
-        playbackStateHolder.setPlaybackSpeed(speed)
-    }
 }

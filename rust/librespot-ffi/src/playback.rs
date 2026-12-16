@@ -3,7 +3,11 @@ use jni::{
     objects::{GlobalRef, JByteBuffer, JObject, JValue},
     sys::{jint, jmethodID},
 };
-use librespot_playback::{audio_backend::AndroidSink, config::AudioFormat};
+use librespot_playback::{
+    audio_backend::AndroidSink,
+    config::AudioFormat,
+    player::{PlayerEvent, PlayerEventChannel},
+};
 use log::{error, warn};
 use once_cell::sync::OnceCell;
 use std::sync::Mutex;
@@ -32,6 +36,72 @@ thread_local! {
     static PCM_ATTACHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// The player's events, for [`forward_stream_events`]. Locked while audio or an event is handed over, so they can't
+/// overtake each other.
+static STREAM_EVENTS: Mutex<Option<PlayerEventChannel>> = Mutex::new(None);
+
+/// Takes a channel of its own from the player. The player sends events on the thread that also writes the audio, so
+/// whatever is in the channel happened before the audio that comes next.
+pub fn watch_stream(channel: PlayerEventChannel) {
+    if let Ok(mut events) = STREAM_EVENTS.lock() {
+        *events = Some(channel);
+    }
+}
+
+/// Tells AudioEngine.onStreamEvent about events no audio has followed yet. Call it before handling an event that came
+/// through Connect, so the order is the same there. While audio is being written it does nothing: then the events go
+/// along with the next audio.
+pub fn forward_stream_events() {
+    for _ in 0..5 {
+        if let Ok(mut events) = STREAM_EVENTS.try_lock() {
+            send_stream_events(&mut events);
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// The numbers are those of DecoderEvent in KaraokeStream.kt.
+fn stream_event(event: PlayerEvent) -> Option<(jint, String, i64)> {
+    let (kind, track_id, position_ms) = match event {
+        PlayerEvent::Loading { track_id, position_ms, .. } => (0, track_id, position_ms),
+        PlayerEvent::Playing { track_id, position_ms, .. } => (1, track_id, position_ms),
+        PlayerEvent::Paused { track_id, position_ms, .. } => (2, track_id, position_ms),
+        PlayerEvent::Seeked { track_id, position_ms, .. } => (3, track_id, position_ms),
+        PlayerEvent::EndOfTrack { track_id, .. } => (4, track_id, 0),
+        PlayerEvent::Stopped { track_id, .. } => (5, track_id, 0),
+        PlayerEvent::PositionChanged { track_id, position_ms, .. }
+        | PlayerEvent::PositionCorrection { track_id, position_ms, .. } => (6, track_id, position_ms),
+        _ => return None,
+    };
+    Some((kind, track_id.to_uri(), i64::from(position_ms)))
+}
+
+fn send_stream_events(events: &mut Option<PlayerEventChannel>) {
+    let Some(channel) = events.as_mut() else { return };
+    while let Ok(event) = channel.try_recv() {
+        let Some((kind, uri, position_ms)) = stream_event(event) else { continue };
+        let callback = PCM_CALLBACK.get().and_then(|c| c.lock().ok()?.clone());
+        let (Some(callback), Some(jvm)) = (callback, crate::JVM.get()) else { continue };
+        let Ok(mut env) = jvm.attach_current_thread() else { continue };
+        // A local frame, because the audio thread stays attached: its references would never be freed.
+        let sent = env.with_local_frame(4, |env| -> jni::errors::Result<()> {
+            let uri = env.new_string(uri)?;
+            env.call_method(
+                callback.as_obj(),
+                "onStreamEvent",
+                "(ILjava/lang/String;J)V",
+                &[JValue::Int(kind), JValue::Object(&uri), JValue::Long(position_ms)],
+            )?;
+            Ok(())
+        });
+        if let Err(e) = sent {
+            error!("onStreamEvent failed: {e}");
+            env.exception_clear().ok();
+        }
+    }
+}
+
 extern "C" fn rust_pcm_trampoline(
     data: *const u8,
     len: usize,
@@ -46,6 +116,10 @@ extern "C" fn rust_pcm_trampoline(
     if data.is_null() || len == 0 {
         return;
     }
+
+    // Held until the audio is handed over, see STREAM_EVENTS.
+    let Ok(mut events) = STREAM_EVENTS.lock() else { return };
+    send_stream_events(&mut events);
 
     let buffer_ptr = match BUFFER_PTR.get() {
         Some(p) => *p,

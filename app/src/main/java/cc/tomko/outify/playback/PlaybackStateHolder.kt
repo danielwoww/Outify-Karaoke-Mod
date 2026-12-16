@@ -28,23 +28,6 @@ class PlaybackStateHolder @Inject constructor() {
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
-    /**
-     * Nightcore speed chosen on this device. Kept outside [PlaybackState] because
-     * Connect ownership changes rebuild that state from scratch; every state that
-     * is not owned by a remote device gets this speed (see [updateState]).
-     */
-    private val _localSpeed = MutableStateFlow(1f)
-    val localSpeed: StateFlow<Float> = _localSpeed.asStateFlow()
-
-    /** All state writes go through here, so a rebuilt local state keeps the local speed. */
-    private inline fun updateState(transform: (PlaybackState) -> PlaybackState) {
-        _state.update { current ->
-            val next = transform(current)
-            if (next.owner == PlaybackOwner.REMOTE || next.playbackSpeed == _localSpeed.value) next
-            else next.copy(playbackSpeed = _localSpeed.value)
-        }
-    }
-
     private val _position = MutableStateFlow(Duration.ZERO)
     val position: StateFlow<Duration> = _position.asStateFlow()
 
@@ -80,11 +63,11 @@ class PlaybackStateHolder @Inject constructor() {
 
     /** Native decoder setters must never mutate another device's presentation. */
     private inline fun updateLocal(transform: (PlaybackState) -> PlaybackState) {
-        updateState { if (it.owner == PlaybackOwner.LOCAL) transform(it) else it }
+        _state.update { if (it.owner == PlaybackOwner.LOCAL) transform(it) else it }
     }
 
     fun connectUnavailable() {
-        updateState { PlaybackState() }
+        _state.update { PlaybackState() }
         _position.value = Duration.ZERO
     }
 
@@ -93,7 +76,7 @@ class PlaybackStateHolder @Inject constructor() {
         if (snapshot.uri.isNotBlank() && previousUri != snapshot.uri) restorePlayer()
 
         if (snapshot.isLocal) {
-            updateState { old ->
+            _state.update { old ->
                 // Decoder metadata wins; an unresolved snapshot placeholder must still advance
                 // when a track selected during a handoff reaches the local player.
                 val sameTrack = old.owner == PlaybackOwner.LOCAL &&
@@ -129,7 +112,7 @@ class PlaybackStateHolder @Inject constructor() {
             connectUnavailable()
             return
         }
-        updateState { old ->
+        _state.update { old ->
             val audio = old.currentAudio?.takeIf {
                 old.remoteTarget?.metadataScope() == snapshot.target.metadataScope() && it.uri == snapshot.uri
             } ?: placeholder(snapshot)
@@ -163,7 +146,7 @@ class PlaybackStateHolder @Inject constructor() {
         }
 
     fun setRemoteAudio(target: ConnectTarget, audio: PlayableAudio) {
-        updateState { if (it.owner == PlaybackOwner.REMOTE && it.remoteTarget == target
+        _state.update { if (it.owner == PlaybackOwner.REMOTE && it.remoteTarget == target
             && it.currentAudio?.uri == audio.uri) it.copy(currentAudio = audio) else it }
     }
 
@@ -250,6 +233,22 @@ class PlaybackStateHolder @Inject constructor() {
         }
     }
 
+    /** Stops the clock at the current place until the music there can be heard. */
+    suspend fun setPreparing(preparing: Boolean) {
+        mutex.withLock {
+            updateLocal { cur ->
+                if (cur.isPreparing == preparing) cur
+                else cur.copy(
+                    isPreparing = preparing,
+                    position = cur.position.copy(
+                        active = computePosition(cur),
+                        lastSync = System.currentTimeMillis(),
+                    ),
+                )
+            }
+        }
+    }
+
     fun setAudio(audio: PlayableAudio?) {
         updateLocal { current ->
             if (current.currentAudio == audio) current
@@ -274,11 +273,6 @@ class PlaybackStateHolder @Inject constructor() {
         }
     }
 
-    fun setPlaybackSpeed(speed: Float) {
-        _localSpeed.value = speed
-        updateState { it }
-    }
-
     fun setBuffering(buffering: Boolean) {
         lastBufferEventAtMs = System.currentTimeMillis()
         updateLocal { current ->
@@ -295,7 +289,7 @@ class PlaybackStateHolder @Inject constructor() {
 
 
     fun setActiveDevice(active: Boolean) {
-        updateState {
+        _state.update {
             if (active && it.owner != PlaybackOwner.LOCAL) PlaybackState(owner = PlaybackOwner.LOCAL,
                 isActiveDevice = true, localGeneration = localGeneration.incrementAndGet())
             else if (active) it.copy(isActiveDevice = true)
@@ -308,18 +302,12 @@ class PlaybackStateHolder @Inject constructor() {
         updateLocal { it.copy(volume = volume) }
     }
 
-    fun setSpeed(speed: Float) {
-        _localSpeed.value = speed
-        updateState { it }
-    }
-
     fun reset() {
-        // Speed is a user preference, not session state: updateState keeps it.
-        updateState { PlaybackState() }
+        _state.update { PlaybackState() }
     }
 
     private fun computePosition(cur: PlaybackState): Duration {
-        if (!cur.isPlaying || cur.isBuffering) return cur.position.active
+        if (!cur.isPlaying || cur.isBuffering || cur.isPreparing) return cur.position.active
         val elapsed = System.currentTimeMillis() - cur.position.lastSync
 
         // multiply by playbackSpeed

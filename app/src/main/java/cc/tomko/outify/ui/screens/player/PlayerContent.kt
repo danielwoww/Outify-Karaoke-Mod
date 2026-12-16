@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -93,6 +94,7 @@ import cc.tomko.outify.core.model.Episode
 import cc.tomko.outify.core.model.PlayableAudio
 import cc.tomko.outify.core.model.getCover
 import cc.tomko.outify.data.setting.LocalUiSettings
+import cc.tomko.outify.playback.model.PlaybackOwner
 import cc.tomko.outify.playback.model.RepeatMode
 import cc.tomko.outify.ui.GlobalPopupController
 import cc.tomko.outify.ui.Haptics
@@ -126,6 +128,8 @@ fun PlayerContent(
     val repeatMode by viewModel.repeatMode.collectAsStateWithLifecycle(initialValue = RepeatMode.NONE)
     val isFavorite by viewModel.isLiked.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
+    val playback by viewModel.state.collectAsState()
+    val karaoke by viewModel.karaoke.collectAsStateWithLifecycle()
     val elapsedMs by viewModel.positionMs.collectAsStateWithLifecycle()
     val forwardMilliseconds by viewModel.forwardMilliseconds.collectAsState(15_000)
 
@@ -137,10 +141,20 @@ fun PlayerContent(
         AlbumCoverContent(
             audio = audio,
             isPlaying = isPlaying,
-            playbackSpeed = uiState.playbackSpeed,
-            setPlaybackSpeed = viewModel::setPlaybackSpeed,
             modifier = modifier,
-        )
+        ) {
+            // Only for music played by this phone, and not for podcasts: there the voice is all there is.
+            if (playback.owner != PlaybackOwner.REMOTE && audio?.isEpisode() != true) {
+                KaraokeControl(
+                    state = karaoke,
+                    preparing = playback.isPreparing,
+                    onEnabledChange = viewModel::setKaraoke,
+                    onStrengthChange = viewModel::setKaraokeStrength,
+                    onKeepBackingChange = viewModel::setKeepBacking,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp),
+                )
+            }
+        }
     }
 
     val playerProgressSection: @Composable (landscape: Boolean) -> Unit = { landscape ->
@@ -291,10 +305,9 @@ fun PlayerContent(
 private fun AlbumCoverContent(
     audio: PlayableAudio?,
     isPlaying: Boolean,
-    playbackSpeed: Float,
-    setPlaybackSpeed: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant
+    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    controls: @Composable BoxScope.() -> Unit = {},
 ) {
     val artworkUrl = audio?.getCover(CoverSize.LARGE)?.uri?.let { ALBUM_COVER_URL + it }
 
@@ -323,14 +336,7 @@ private fun AlbumCoverContent(
                 }
         )
 
-        PlaybackSpeedControl(
-            currentSpeed = playbackSpeed,
-            onSpeedChange = setPlaybackSpeed,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(10.dp),
-        )
+        controls()
     }
 }
 

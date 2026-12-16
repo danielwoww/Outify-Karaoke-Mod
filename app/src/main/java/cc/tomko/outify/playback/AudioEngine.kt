@@ -4,8 +4,12 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Process
 import android.util.Log
 import androidx.media3.common.util.UnstableApi
+import cc.tomko.outify.karaoke.DecoderEvent
+import cc.tomko.outify.karaoke.Piece
+import cc.tomko.outify.karaoke.KaraokeStream
 import cc.tomko.outify.playback.callbacks.PlayerEventCallback
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -14,8 +18,7 @@ import kotlin.concurrent.withLock
 import kotlin.math.max
 
 private const val TAG = "AudioEngine"
-private const val MIN_SPEED = 0.25f
-private const val MAX_SPEED = 4f
+private const val BUFFER_FACTOR = 4
 
 /**
  * Longest the PCM thread waits per frame for muted output to reopen before dropping it.
@@ -25,6 +28,19 @@ private const val MUTED_PCM_WAIT_MS = 200L
 
 /** How often the hang monitor looks at the in-flight write. */
 private const val HANG_CHECK_INTERVAL_MS = 1_000L
+
+/** Frames written at a time while karaoke is on: 23 ms. */
+private const val KARAOKE_BLOCK = 1024
+private const val KARAOKE_WAIT_MS = 250L
+private const val KARAOKE_REPORT_MS = 1_000L
+
+/** While karaoke is on, the decoder is ahead of what's heard. This tells what is heard. */
+interface HeardCallback {
+    fun onHeard(place: KaraokeStream.Place)
+
+    /** The last of the music has been heard. */
+    fun onFinished()
+}
 
 enum class PcmFormat {
     S16,
@@ -38,6 +54,8 @@ class AudioEngine(
     val context: Context,
     eventCallback: PlayerEventCallback,
     private val stateHolder: PlaybackStateHolder,
+    private val karaoke: KaraokeStream,
+    private val heardCallback: HeardCallback,
 ) {
     @Volatile
     private var audioTrack: AudioTrack? = null
@@ -54,23 +72,6 @@ class AudioEngine(
     private val outputGate = OutputGate(::outputOpen)
 
     private val pcmBuffer = ByteBuffer.allocateDirect(4 * 8192)
-
-    /*
-     * Nightcore mode: speed changes tempo AND pitch together (plain resampling,
-     * like speeding up a record), instead of Sonic's pitch-preserving time-stretch.
-     *
-     * Preferred path: let AudioTrack resample natively via setPlaybackRate()
-     * (high quality, no CPU or allocations on our side). If the device rejects
-     * the requested rate (typically above 2x its native output rate), fall back
-     * to a software linear-interpolation resampler that keeps its phase across
-     * PCM chunks so there are no clicks at chunk boundaries.
-     */
-    private var appliedTrackRate = -1
-    private var rejectedTrackRate = -1
-    private var resampleOut: ByteBuffer = ByteBuffer.allocateDirect(0)
-    private var resamplePos = 0.0
-    private var resampleHasPrev = false
-    private val resamplePrev = ShortArray(8)
 
     private val writeLock = ReentrantLock()
 
@@ -111,6 +112,89 @@ class AudioEngine(
         }
     }, "AudioHangMonitor").apply { isDaemon = true }
 
+    /** Frames written to the current track since it was made or flushed, to know how many are still to be heard. */
+    private var framesWritten = 0L
+
+    /** Plays what comes out of [karaoke], while there is anything. */
+    private val karaokeWriter = Thread({
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        val buffer = ByteBuffer.allocateDirect(4 * KARAOKE_BLOCK).order(ByteOrder.nativeOrder())
+        var reported: KaraokeStream.Place? = null
+        var reportedAt = 0L
+        var reportedEpoch = -1
+        while (!Thread.currentThread().isInterrupted) {
+            try {
+                if (!outputGate.await(KARAOKE_WAIT_MS)) continue
+                val taken = karaoke.take(buffer, KARAOKE_WAIT_MS)
+                if (taken == null) {
+                    // Nothing to play: the vocals of what's next are still being taken out.
+                    if (reported?.preparing != true) karaoke.heard?.takeIf { it.preparing }?.let {
+                        reported = it
+                        show(it)
+                    }
+                    continue
+                }
+                val delayMs = try {
+                    if (taken.finished) awaitSilence() else writeKaraoke(buffer, taken)
+                } finally {
+                    karaoke.written()
+                }
+                if (taken.finished) {
+                    reported = null
+                    show(taken.place.copy(preparing = false))
+                    heardCallback.onFinished()
+                    continue
+                }
+                if (delayMs == null) continue
+                val now = System.nanoTime() / 1_000_000
+                val last = reported
+                if (last == null || last.preparing || reportedEpoch != taken.epoch || last.uri != taken.place.uri || now - reportedAt > KARAOKE_REPORT_MS) {
+                    val place = taken.place.copy(
+                        positionMs = (taken.place.positionMs - delayMs).coerceAtLeast(0),
+                        preparing = false,
+                    )
+                    reported = place
+                    reportedAt = now
+                    reportedEpoch = taken.epoch
+                    if (taken.epoch == karaoke.epoch) show(place)
+                }
+            } catch (_: InterruptedException) {
+                return@Thread
+            } catch (e: Exception) {
+                Log.e(TAG, "Karaoke playback failed", e)
+            }
+        }
+    }, "KaraokePlayback").apply { isDaemon = true }
+
+    private var showsPreparing = false
+
+    @Synchronized
+    private fun show(place: KaraokeStream.Place) {
+        showsPreparing = place.preparing
+        heardCallback.onHeard(place)
+    }
+
+    /** Returns how long it takes until the end of [buffer] is heard, or null if it wasn't played. */
+    private fun writeKaraoke(buffer: ByteBuffer, taken: KaraokeStream.Taken): Long? = writeLock.withLock {
+        if (!outputOpen() || taken.epoch != karaoke.epoch) return null
+        if (!ensureAudioTrack(Piece.SAMPLE_RATE, 2, PcmFormat.S16)) return null
+        val track = audioTrack ?: return null
+        if (!writeToTrack(buffer, buffer.limit(), track)) return null
+        waitingMs(track)
+    }
+
+    private fun waitingMs(track: AudioTrack): Long {
+        val heard = track.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+        return ((framesWritten - heard) * 1000 / currentSampleRate).coerceIn(0, 1000)
+    }
+
+    /** Waits until the last of the music has left the speaker. */
+    private fun awaitSilence(): Long {
+        val left = writeLock.withLock { audioTrack?.let(::waitingMs) } ?: 0
+        Thread.sleep(left)
+        return 0
+    }
+
     init {
         // Registers this class as the PCM callback.
         // Rust stores the GlobalRef and calls the onPcm method
@@ -120,6 +204,7 @@ class AudioEngine(
         registerPlayerEventListener(eventCallback)
 
         hangMonitor.start()
+        karaokeWriter.start()
     }
 
     private fun ensureAudioTrack(sampleRate: Int, channels: Int, format: PcmFormat): Boolean {
@@ -165,11 +250,9 @@ class AudioEngine(
                 else -> 2
             }
             val frameSize = bytesPerSample * max(1, channels)
-            // Sized for the fastest supported speed: at N x the track drains N times
-            // faster, so a 1x-sized buffer (~20 ms) leaves only a few ms of headroom and
-            // underruns (crackles/dropouts). Pause and seek flush the track, so the
-            // extra size doesn't add control latency.
-            val bufferSize = max(minBufferSize, frameSize * 1024) * MAX_SPEED.toInt()
+            // A few times the minimum, so a busy phone doesn't underrun. Pause and seek flush the
+            // track, so the extra size doesn't add control latency.
+            val bufferSize = max(minBufferSize, frameSize * 1024) * BUFFER_FACTOR
 
             try {
                 val attrs = AudioAttributes.Builder()
@@ -199,6 +282,7 @@ class AudioEngine(
                 newTrack.play()
 
                 audioTrack = newTrack
+                framesWritten = 0
                 currentSampleRate = sampleRate
                 currentChannels = channels
                 currentFormat = format
@@ -217,9 +301,6 @@ class AudioEngine(
 
     fun releaseAudioTrack() {
         writeLock.withLock {
-            resetResampler()
-            appliedTrackRate = -1
-            rejectedTrackRate = -1
             val t = audioTrack ?: return
             try {
                 if (t.playState == AudioTrack.PLAYSTATE_PLAYING) {
@@ -254,6 +335,7 @@ class AudioEngine(
      */
     fun releaseNative() {
         hangMonitor.interrupt()
+        karaokeWriter.interrupt()
         unregisterPcmCallback()
         unregisterPlayerEventListener()
     }
@@ -268,11 +350,11 @@ class AudioEngine(
             Log.w(TAG, "pause() failed", e)
         }
         writeLock.withLock {
-            resetResampler()
             audioTrack?.let {
                 try {
                     it.pause()
                     it.flush()
+                    framesWritten = 0
                 } catch (e: IllegalStateException) {
                     Log.w(TAG, "pause() failed", e)
                 }
@@ -287,11 +369,6 @@ class AudioEngine(
         outputGate.signal()
     }
 
-    private fun resetResampler() {
-        resamplePos = 0.0
-        resampleHasPrev = false
-    }
-
     fun setVolume(volume: Float) {
         audioTrack?.setVolume(
             volume.coerceIn(0.0f, AudioTrack.getMaxVolume())
@@ -300,10 +377,10 @@ class AudioEngine(
 
     fun flush() {
         writeLock.withLock {
-            resetResampler()
             audioTrack?.let {
                 try {
                     it.flush()
+                    framesWritten = 0
                 } catch (e: IllegalStateException) {
                     Log.w(TAG, "flush() failed", e)
                 }
@@ -317,11 +394,54 @@ class AudioEngine(
     private external fun registerPcmCallback(callbackPtr: AudioEngine?, buffer: ByteBuffer)
 
     /**
+     * Called from rust, in order with [onPcmReady]: the decoder did this before the audio that comes next. Not used for
+     * the pause button and such, those go through [PlayerEventCallback].
+     */
+    fun onStreamEvent(event: Int, uri: String, positionMs: Long) {
+        val kind = DecoderEvent.entries.getOrNull(event) ?: return
+        val place = karaoke.event(kind, uri, positionMs) ?: return
+        dropWaiting()
+        show(place)
+    }
+
+    /** Goes to the next track if the decoder is already there. Returns false if the player has to do it. */
+    fun skipInKaraoke(): Boolean {
+        val place = karaoke.skipToNext() ?: return false
+        dropWaiting()
+        show(place)
+        return true
+    }
+
+    /** Silences what the speaker still has, so a seek or skip is heard at once. */
+    private fun dropWaiting() {
+        try {
+            audioTrack?.pause() // also ends a write that's waiting
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "pause() failed", e)
+        }
+        flush()
+    }
+
+    /**
      * Called from rust trampoline when the PCMBuffer is filled with PCM.
      */
     fun onPcmReady(size: Int, sampleRate: Int, channels: Int) {
         // Hold instead of dropping while muted (see OutputGate); never wait under writeLock,
         // which pause() needs.
+        val frames = size / 4
+        if (karaoke.active) {
+            // Also while paused: the decoder is about to stop, and this is part of what's played after.
+            if (stateHolder.localPlaybackAllowed) {
+                pcmBuffer.order(ByteOrder.nativeOrder())
+                karaoke.offer(pcmBuffer, frames)
+            } else {
+                karaoke.clear()
+                outputGate.await(MUTED_PCM_WAIT_MS)
+                karaoke.passed(frames)
+            }
+            return
+        }
+        karaoke.passed(frames)
         if (!outputGate.await(MUTED_PCM_WAIT_MS)) return
         writeLock.withLock {
             if (!outputOpen()) return
@@ -347,19 +467,9 @@ class AudioEngine(
                     return
                 }
 
-                val speed = stateHolder.localSpeed.value.coerceIn(MIN_SPEED, MAX_SPEED)
-                val targetRate = if (speed == 1f) sampleRate else (sampleRate * speed).toInt()
-                val nativeOk = applyTrackRate(track, targetRate)
-                if (nativeOk) {
-                    resetResampler()
-                    writeToTrack(pcmBuffer, size, track)
-                } else {
-                    // Device can't resample this far natively: play at the source
-                    // rate and resample in software instead.
-                    applyTrackRate(track, sampleRate)
-                    val out = resamplePcmS16(pcmBuffer, size, channels, speed)
-                    if (out.limit() > 0) writeToTrack(out, out.limit(), track)
-                }
+                writeToTrack(pcmBuffer, size, track)
+                // Karaoke was turned off before its first music was ready.
+                if (showsPreparing) karaoke.decoderPlace()?.let(::show)
             } catch (ise: IllegalStateException) {
                 Log.e(TAG, "AudioTrack write failed", ise)
             } finally {
@@ -367,79 +477,6 @@ class AudioEngine(
                 pcmBuffer.limit(pcmBuffer.capacity())
             }
         }
-    }
-
-    /**
-     * Sets the AudioTrack's playback (resampling) rate. Returns false if the
-     * device rejects it. Cheap to call per chunk: only touches the track on change.
-     */
-    private fun applyTrackRate(track: AudioTrack, rate: Int): Boolean {
-        if (rate == appliedTrackRate) return true
-        if (rate == rejectedTrackRate) return false
-        val result = track.setPlaybackRate(rate)
-        if (result == AudioTrack.SUCCESS) {
-            appliedTrackRate = rate
-            return true
-        }
-        rejectedTrackRate = rate
-        Log.w(TAG, "setPlaybackRate($rate) rejected ($result); using software resampler")
-        return false
-    }
-
-    /**
-     * Software fallback: linear-interpolation resampler for interleaved S16 PCM.
-     * Reading the input [speed] frames per output frame raises tempo and pitch
-     * together. The fractional read position and the last input frame are kept
-     * between calls so consecutive chunks join seamlessly. The output buffer is
-     * reused to avoid allocating on every PCM callback.
-     */
-    private fun resamplePcmS16(
-        input: ByteBuffer,
-        inputSizeBytes: Int,
-        channels: Int,
-        speed: Float,
-    ): ByteBuffer {
-        val ch = channels.coerceIn(1, resamplePrev.size)
-        val bytesPerFrame = 2 * ch
-        val inFrames = inputSizeBytes / bytesPerFrame
-
-        val maxOut = (inFrames / speed).toInt() + 2
-        if (resampleOut.capacity() < maxOut * bytesPerFrame) {
-            resampleOut = ByteBuffer.allocateDirect(maxOut * bytesPerFrame * 2)
-                .order(ByteOrder.nativeOrder())
-        }
-        val out = resampleOut
-        out.clear()
-        if (inFrames == 0) {
-            out.limit(0)
-            return out
-        }
-
-        // Frame index -1 refers to the last frame of the previous chunk.
-        fun sample(frame: Int, c: Int): Int =
-            if (frame < 0) resamplePrev[c].toInt()
-            else input.getShort((frame * ch + c) * 2).toInt()
-
-        var pos = if (resampleHasPrev) resamplePos else resamplePos.coerceAtLeast(0.0)
-        val step = speed.toDouble()
-        val last = inFrames - 1
-        while (pos < last && out.remaining() >= bytesPerFrame) {
-            val i = kotlin.math.floor(pos).toInt()
-            val frac = pos - i
-            for (c in 0 until ch) {
-                val s0 = sample(i, c)
-                val s1 = sample(i + 1, c)
-                out.putShort((s0 + (s1 - s0) * frac).toInt().toShort())
-            }
-            pos += step
-        }
-
-        for (c in 0 until ch) resamplePrev[c] = input.getShort((last * ch + c) * 2)
-        resampleHasPrev = true
-        resamplePos = pos - inFrames // relative to the next chunk, >= -1
-
-        out.flip()
-        return out
     }
 
     /**
@@ -465,7 +502,10 @@ class AudioEngine(
         }
         if (written < 0) {
             Log.e(TAG, "AudioTrack.write returned error: $written")
-        } else if (written < size) {
+        } else {
+            framesWritten += written / (2 * currentChannels)
+        }
+        if (written in 0 until size) {
             Log.w(TAG, "AudioTrack wrote $written / $size bytes (partial write)")
         }
         return true

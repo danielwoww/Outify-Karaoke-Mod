@@ -1,68 +1,91 @@
 <div align="center">
-  <img src="./.github/logo.svg" alt="Outify Nightcore Mod" width="150">
-  <h1>Outify Nightcore Mod</h1>
+  <h1>Outify Karaoke Mod</h1>
   <p>
-    <strong>Spotify on Android with nightcore-style playback speed</strong><br />
+    <strong>Karaoke for your Spotify music, on your phone</strong><br />
     A fork of <a href="https://github.com/iTomKo/Outify">Outify</a>, the open source Material 3 Spotify client built on <a href="https://github.com/librespot-org/librespot">librespot</a>
   </p>
 
-  [![Latest release](https://img.shields.io/github/v/release/danielwoww/Outify-Nightcore-Mod?style=for-the-badge&label=release)](https://github.com/danielwoww/Outify-Nightcore-Mod/releases/latest)
-  [![Downloads](https://img.shields.io/github/downloads/danielwoww/Outify-Nightcore-Mod/total?style=for-the-badge)](https://github.com/danielwoww/Outify-Nightcore-Mod/releases)
-  [![License](https://img.shields.io/github/license/danielwoww/Outify-Nightcore-Mod?style=for-the-badge)](./LICENSE)
-
-  <p>
-    <a href="https://github.com/danielwoww/Outify-Nightcore-Mod/releases/latest"><strong>Download the latest APK</strong></a>
-    ·
-    <a href="https://github.com/danielwoww/Outify-Nightcore-Mod/issues/new/choose">Report a problem</a>
-    ·
-    <a href="./docs/NIGHTCORE-MOD.md">Technical details</a>
-  </p>
+  [Download](https://github.com/danielwoww/Outify-Karaoke-Mod/releases/latest) · [Report a problem](https://github.com/danielwoww/Outify-Karaoke-Mod/issues/new/choose) · [Technical details](./docs/TECHNICAL.md)
 </div>
 
 <p align="center">
-  <img src="docs/images/nightcore-player.jpg" alt="Player with the speed slider on the album art" width="280">
+  <img src="docs/images/karaoke-player.jpg" alt="The player with karaoke on: a slider for how much of the vocals to remove, and a button to remove the backing vocals too" width="300">
 </p>
+
+> [!WARNING]
+> **Don't expect studio quality.** An AI model takes the vocals out of the finished song while it plays, so the result is
+> never perfect:
+> - You can hear faint traces of the singer, or the music can sound a little thin or watery where they sang.
+> - It can mistake instruments for voices, and lead vocals for backing vocals. Duets, choirs, rap and heavily processed
+>   voices are the hardest.
+> - Some songs work very well, others don't.
+>
+> This is an early hobby project, tested on one phone. Expect bugs.
 
 ## Features
 
-- **Nightcore playback speed**: speeding up raises tempo *and* pitch together, like speeding up a record. Slowing down lowers the pitch the same way.
-- **Speed slider on the album art**: always visible, from 0.5x to 3x in 0.05 steps. The speed changes live while you drag. Tap the label to reset to 1x.
-- **Speed is remembered** across restarts, track changes and app updates.
-- **Clean audio at high speed**: playback is resampled by Android's own audio pipeline, with no dropouts or clicks even at 3x.
-- **Reliable playback**: song taps and play / next / previous / seek are never silently ignored because Spotify thinks another device is still active. The app also no longer gets killed while waiting for playback to start.
-- **Spotify Connect fixes**: Outify keeps one entry in Spotify's device list, picking Outify from the Spotify app reliably moves playback here, and *Play next* no longer makes the current song jump back.
+- **Takes out the lead singer** while a song plays, with synced lyrics to sing along to. It happens on your phone,
+  without a server. Starting a song or seeking takes a moment longer than usual.
+- **A slider** for how much of the vocals to remove, from the original song to none at all.
+- **Backing vocals** can stay, or go too.
+- **Everything else from Outify**: search, playlists, albums, your library, queue and radio, Spotify Connect, Jams.
 
-Everything else from Outify is included and kept up to date: search, playlists, albums, artists and your library, lyrics, queue and radio, Spotify Connect remote control, Jams, a media notification and a dynamic Material 3 theme.
+## What you need
+
+- **Spotify Premium**
+- Android 8 or newer
+- A phone with a fast GPU and plenty of memory: karaoke uses about 1 GB while music plays. It has been tested on one
+  phone so far, with a MediaTek Dimensity (MT6989), which runs it about 5 times faster than needed. Slower phones fall
+  back to a simpler mode, or say they're too slow.
+
+Karaoke works on music played by your phone, not when Outify Karaoke Mod controls another device.
 
 ## Install
 
-1. Download the APK from the [latest release](https://github.com/danielwoww/Outify-Nightcore-Mod/releases/latest). `arm64-v8a` fits most phones; `universal` works everywhere.
-2. If you have the official Outify app installed, uninstall it first. This fork is signed with its own key, so it can't update Outify in place.
-3. Log in with your Spotify account.
+Download the APK from the [latest release](https://github.com/danielwoww/Outify-Karaoke-Mod/releases/latest). `arm64-v8a` fits most
+phones. It installs next to Outify and the
+[Nightcore Mod](https://github.com/danielwoww/Outify-Nightcore-Mod), and you log in with your Spotify account.
 
-Requires **Spotify Premium**.
+## How it was built
 
-Speed applies to music playing on your phone. When another device (PC, speaker) is playing, Outify acts as a remote for it. Pick Outify under *Playback devices* to play on your phone.
+Outify plays Spotify through librespot, so the decoded music passes through the app itself. This mod adds a stop on the way
+to the speaker:
 
-## Screenshots
+1. **Read ahead.** The app decodes up to 12 seconds ahead of what you hear, which leaves time to work on the music.
+2. **Find the voices.** The music is turned into a spectrum, about 6 seconds at a time. The first model, *Kim Vocal 2*,
+   picks out everything that's sung.
+3. **Split them.** The second model, *UVR-MDX-NET Karaoke 2*, divides those voices into lead and backing vocals. Giving it
+   only the voices works better than giving it the whole song: about 1.5 dB closer to the real music, on test clips with
+   hardly any backing vocals.
+4. **Mix while playing.** The app keeps three versions of each moment: the song, the song without lead vocal, and the music
+   alone. The slider and the button only change how those are mixed, so you hear the difference at once.
+5. **Stay in sync.** The lyrics, title and progress bar follow what you hear, not what's being decoded.
 
-<p>
-  <img src="docs/images/playerscreen.png" alt="Player" width="200" hspace="10"/>
-  <img src="docs/images/lyrics.png" alt="Lyrics" width="200" hspace="10"/>
-  <img src="docs/images/artist.png" alt="Artist view" width="200" hspace="10"/>
-  <img src="docs/images/liked.png" alt="Liked songs" width="200" hspace="10"/>
-</p>
+The two models were made for desktop programs. For this app they were converted to
+[LiteRT](https://github.com/google-ai-edge/LiteRT), so they run on the phone's GPU, and stored at half their size (60 MB
+together) without a measurable loss on real songs. The app's audio code is tested against
+[audio-separator](https://github.com/nomadkaraoke/python-audio-separator), a well-known desktop tool, and gives practically
+the same result.
 
-## Building
+More detail is in [docs/TECHNICAL.md](./docs/TECHNICAL.md).
 
-See [docs/NIGHTCORE-MOD.md](./docs/NIGHTCORE-MOD.md) for build and release instructions, how each feature works, and how upstream updates are merged.
+## Building it yourself
+
+See [docs/TECHNICAL.md](./docs/TECHNICAL.md), and [tools/karaoke-models](./tools/karaoke-models/README.md) for the models.
 
 ## Credits
 
-- [iTomKo/Outify](https://github.com/iTomKo/Outify) by TomKo, the app this fork is built on. Please report problems with this mod [here](https://github.com/danielwoww/Outify-Nightcore-Mod/issues/new/choose), not to the Outify project.
-- [librespot](https://github.com/librespot-org/librespot) for the Spotify streaming backend
+- [Outify](https://github.com/iTomKo/Outify) by TomKo, the app this is built on. Please report problems with Outify Karaoke Mod
+  [here](https://github.com/danielwoww/Outify-Karaoke-Mod/issues/new/choose), not to Outify.
+- [librespot](https://github.com/librespot-org/librespot) for Spotify streaming
+- **Kim Vocal 2** by [Kimberley Jensen](https://github.com/KimberleyJensen), the model that finds the voices
+- **UVR-MDX-NET Karaoke 2** by [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) and its
+  developers, the model that tells lead from backing vocals
+- [audio-separator](https://github.com/nomadkaraoke/python-audio-separator), whose audio code this follows
 - Outify's translators on [Weblate](https://translate.codeberg.org/engage/outify/)
 
-## License and disclaimer
+## Licence and disclaimer
 
-Licensed under [GPL-3.0](./LICENSE), like Outify. Not affiliated with Spotify, Google, librespot or the Outify project. Using this app **can** be against Spotify's Terms of Service. Use at your own risk.
+[GPL-3.0](./LICENSE), like Outify. The models have their own terms: see
+[THIRD_PARTY.md](./app/src/main/assets/THIRD_PARTY.md). Not affiliated with Spotify, Google, librespot, Outify or UVR. Using
+this app **can** be against Spotify's Terms of Service. Use at your own risk.

@@ -21,9 +21,9 @@
     <string name="devices_remote_volume">Volume on %1$s</string>
     <string name="devices_playback_not_ready">Device discovery needs a ready playback login. Sign in for playback or wait for reconnection.</string>
     <string name="devices_loading">Waiting for Spotify Connect devices…</string>
-    <string name="app_name" translatable="false">Karaokify</string>
+    <string name="app_name" translatable="false">Outify Karaoke</string>
     <string name="title_activity_auth" translatable="false">AuthActivity</string>
-    <string name="title_activity_main" translatable="false">Karaokify</string>
+    <string name="title_activity_main" translatable="false">Outify Karaoke</string>
     <string name="title_activity_callback" translatable="false">CallbackActivity</string>
     <string name="title_activity_home_screen" translatable="false">HomeScreen</string>
     <string name="audio_playback_attribution">This app plays audio</string>
@@ -186,7 +186,6 @@
     <string name="sync_in_progress">Syncing...</string>
     <string name="sync_fetches_desc">Sync fetches your liked tracks from Spotify and stores them locally. Use this if tracks are missing from your library.</string>
     <string name="sync_stored_count">%1$d tracks stored locally</string>
-    <string name="player_playback_speed">Playback speed</string>
     <string name="player_speed">Speed</string>
     <string name="player_speed_range_hint">Enter a value between %1$sx and %2$sx</string>
     <string name="player_speed_value">%1$sx</string>
@@ -496,6 +495,7 @@
     <string name="about_source_code">Source code</string>
     <string name="about_section_app">App</string>
     <string name="about_updates">Updates</string>
+    <string name="about_credits">Built on</string>
     <string name="about_check_updates">Check for updates</string>
     <string name="about_checking_updates">Checking for updates…</string>
     <string name="about_up_to_date">You\'re up to date</string>
@@ -637,4 +637,11 @@
         <item quantity="one"> · %d episode</item>
         <item quantity="other"> · %d episodes</item>
     </plurals>
+
+    <string name="karaoke">Karaoke</string>
+    <string name="karaoke_strength">How much of the vocals to remove</string>
+    <string name="karaoke_percent">%1$d%%</string>
+    <string name="karaoke_remove_backing">Remove backing vocals</string>
+    <string name="karaoke_not_available">Karaoke doesn\'t work on this phone</string>
+    <string name="karaoke_too_slow">This phone is too slow for karaoke</string>
 </resources>
