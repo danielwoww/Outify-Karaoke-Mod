@@ -1,5 +1,6 @@
 package cc.tomko.outify.core
 
+import cc.tomko.outify.BuildConfig
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -10,7 +11,7 @@ import java.net.SocketException
 
 class AuthCallbackServer(
     port: Int = 5588,
-    private val packageName: String = "cc.tomko.outify",
+    private val packageName: String = BuildConfig.APPLICATION_ID,
     private val onCodeReceived: (code: String, state: String?) -> Unit
 ) : NanoHTTPD(port) {
 

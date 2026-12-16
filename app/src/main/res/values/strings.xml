@@ -21,9 +21,9 @@
     <string name="devices_remote_volume">Volume on %1$s</string>
     <string name="devices_playback_not_ready">Device discovery needs a ready playback login. Sign in for playback or wait for reconnection.</string>
     <string name="devices_loading">Waiting for Spotify Connect devices…</string>
-    <string name="app_name" translatable="false">Outify</string>
+    <string name="app_name" translatable="false">Karaokify</string>
     <string name="title_activity_auth" translatable="false">AuthActivity</string>
-    <string name="title_activity_main" translatable="false">Outify</string>
+    <string name="title_activity_main" translatable="false">Karaokify</string>
     <string name="title_activity_callback" translatable="false">CallbackActivity</string>
     <string name="title_activity_home_screen" translatable="false">HomeScreen</string>
     <string name="audio_playback_attribution">This app plays audio</string>

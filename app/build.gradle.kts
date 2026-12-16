@@ -37,7 +37,8 @@ extensions.configure<ApplicationExtension>("android") {
     }
 
     defaultConfig {
-        applicationId = "cc.tomko.outify"
+        // Its own ID, so it installs next to Outify. The namespace stays: the Rust library looks classes up by it.
+        applicationId = "io.github.danielwoww.karaokify"
         minSdk = 26
         targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -235,4 +236,9 @@ dependencies {
     androidTestImplementation(libs.ui.test.junit4)
     debugImplementation(libs.ui.tooling)
     debugImplementation(libs.ui.test.manifest)
+
+    // Karaoke speed test, debug builds only.
+    debugImplementation(libs.litert)
+    debugImplementation(libs.litert.gpu)
+    testImplementation(libs.onnxruntime)
 }

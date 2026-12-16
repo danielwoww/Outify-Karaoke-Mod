@@ -20,3 +20,7 @@ keystore.properties
 
 # Rust
 rust/**/target/
+
+# KARA 2 model files (tools/kara2): big, and not ours to share
+app/src/debug/assets/karaoke/*.onnx
+app/src/debug/assets/karaoke/*.tflite
