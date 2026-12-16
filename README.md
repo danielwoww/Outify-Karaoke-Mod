@@ -5,6 +5,10 @@
     A fork of <a href="https://github.com/iTomKo/Outify">Outify</a>, the open source Material 3 Spotify client built on <a href="https://github.com/librespot-org/librespot">librespot</a>
   </p>
 
+  [![Latest release](https://img.shields.io/github/v/release/danielwoww/Outify-Karaoke-Mod?style=for-the-badge&label=release)](https://github.com/danielwoww/Outify-Karaoke-Mod/releases/latest)
+  [![Downloads](https://img.shields.io/github/downloads/danielwoww/Outify-Karaoke-Mod/total?style=for-the-badge)](https://github.com/danielwoww/Outify-Karaoke-Mod/releases)
+  [![License](https://img.shields.io/github/license/danielwoww/Outify-Karaoke-Mod?style=for-the-badge)](./LICENSE)
+
   [Download](https://github.com/danielwoww/Outify-Karaoke-Mod/releases/latest) · [Report a problem](https://github.com/danielwoww/Outify-Karaoke-Mod/issues/new/choose) · [Technical details](./docs/TECHNICAL.md)
 </div>
 
