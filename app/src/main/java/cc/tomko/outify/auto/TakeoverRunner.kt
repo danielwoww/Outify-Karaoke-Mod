@@ -54,6 +54,8 @@ sealed interface TakeoverResult {
  * Spotify (the official app) tends to claim the Connect session right after the
  * car connects, so after a successful transfer the runner waits [settleDelay] and
  * takes playback back once if it was lost. It never transfers more than twice per run.
+ * [run]'s onPlaying hears about the takeover before that wait, so a caller can report
+ * success as soon as music plays.
  */
 class TakeoverRunner(
     private val port: TakeoverPort,
@@ -63,7 +65,10 @@ class TakeoverRunner(
 ) {
     private val mutex = Mutex()
 
-    suspend fun run(play: Boolean = true): TakeoverResult {
+    suspend fun run(
+        play: Boolean = true,
+        onPlaying: (TakeoverResult) -> Unit = {},
+    ): TakeoverResult {
         if (!mutex.tryLock()) return TakeoverResult.Busy
         try {
             if (!port.awaitReady(readyTimeout)) return TakeoverResult.Failed("Connect is not ready")
@@ -92,6 +97,7 @@ class TakeoverRunner(
             if (play && !port.isPlaying()) port.play()
 
             if (transfers == 1) {
+                onPlaying(TakeoverResult.TookOver(retried = false))
                 delay(settleDelay)
                 if (!port.isLocalActive()) {
                     if (!transferAndWait()) {
