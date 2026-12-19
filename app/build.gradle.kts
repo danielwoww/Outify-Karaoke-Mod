@@ -28,7 +28,7 @@ ksp {
 val majorVersion = 2
 val minorVersion = 1
 val patchVersion = 0
-val modVersion = 1
+val modVersion = 2
 
 extensions.configure<ApplicationExtension>("android") {
     compileSdk = 37
