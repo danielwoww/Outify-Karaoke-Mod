@@ -18,6 +18,7 @@ import androidx.media3.session.SessionResult
 import cc.tomko.outify.ALBUM_COVER_URL
 import cc.tomko.outify.MediaSessionConstants
 import cc.tomko.outify.R
+import cc.tomko.outify.auto.SwitcherBridge
 import cc.tomko.outify.core.SpClient
 import cc.tomko.outify.core.model.CoverSize
 import cc.tomko.outify.core.model.Track
@@ -38,6 +39,7 @@ class MediaLibrarySessionCallback @Inject constructor(
     @ApplicationContext private val context: Context,
     private val spClient: SpClient,
     private val spircController: SpircController,
+    private val switcherBridge: SwitcherBridge,
 ) : MediaLibraryService.MediaLibrarySession.Callback {
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -54,7 +56,7 @@ class MediaLibrarySessionCallback @Inject constructor(
     ): MediaSession.ConnectionResult {
         val connectionResult = super.onConnect(session, controller)
         return MediaSession.ConnectionResult.accept(
-            connectionResult.availableSessionCommands
+            switcherBridge.sessionCommandsFor(controller, connectionResult.availableSessionCommands)
                 .buildUpon()
                 .add(MediaSessionConstants.CommandToggleLike)
                 .add(MediaSessionConstants.CommandToggleStartRadio)
@@ -108,6 +110,8 @@ class MediaLibrarySessionCallback @Inject constructor(
         customCommand: SessionCommand,
         args: Bundle
     ): ListenableFuture<SessionResult> {
+        // Commands from Outify Auto Takeover, the Android Auto device switcher.
+        switcherBridge.handle(controller, customCommand, args)?.let { return it }
         when (customCommand.customAction) {
             MediaSessionConstants.ACTION_TOGGLE_LIKE -> toggleLike()
             MediaSessionConstants.ACTION_TOGGLE_START_RADIO -> toggleStartRadio()
