@@ -45,7 +45,9 @@
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
-                <action android:name="android.media.browse.MediaBrowserService" />
+                <!-- No android.media.browse.MediaBrowserService action: Android Auto lists apps by it,
+                     and this app is reached in the car through Outify Switch instead (one player for all
+                     Outify mods). Outify Switch connects through the Media3 action above. -->
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </service>
