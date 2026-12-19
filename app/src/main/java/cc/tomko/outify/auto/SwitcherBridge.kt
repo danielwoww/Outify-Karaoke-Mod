@@ -29,7 +29,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Commands for Outify Auto Takeover, the separate Android Auto app that switches
+ * Commands for Outify Switch, the separate Android Auto app that switches
  * Spotify playback between Connect devices. That app binds this app's media
  * session (which also wakes this app and its Connect device) and sends these.
  *

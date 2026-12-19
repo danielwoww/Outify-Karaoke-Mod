@@ -110,7 +110,7 @@ class MediaLibrarySessionCallback @Inject constructor(
         customCommand: SessionCommand,
         args: Bundle
     ): ListenableFuture<SessionResult> {
-        // Commands from Outify Auto Takeover, the Android Auto device switcher.
+        // Commands from Outify Switch, the Android Auto device switcher.
         switcherBridge.handle(controller, customCommand, args)?.let { return it }
         when (customCommand.customAction) {
             MediaSessionConstants.ACTION_TOGGLE_LIKE -> toggleLike()
