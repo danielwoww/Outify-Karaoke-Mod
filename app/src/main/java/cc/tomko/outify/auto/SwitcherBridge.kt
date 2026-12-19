@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration
@@ -122,8 +124,15 @@ class SwitcherBridge @Inject constructor(
             try {
                 when (command.customAction) {
                     SwitcherProtocol.TAKE_OVER -> {
-                        val result = runner.run(play = true)
-                        Log.i(TAG, "switcher take over: $result")
+                        // Answer as soon as music plays here. The runner keeps watching for
+                        // a few seconds afterwards in case Spotify grabs playback back.
+                        val early = CompletableDeferred<TakeoverResult>()
+                        scope.launch {
+                            val final = runner.run(play = true) { early.complete(it) }
+                            Log.i(TAG, "switcher take over: $final")
+                            early.complete(final)
+                        }
+                        val result = early.await()
                         ok(SwitcherProtocol.EXTRA_RESULT to result.toString())
                             .takeUnless { result is TakeoverResult.Failed }
                             ?: failure(result.toString())

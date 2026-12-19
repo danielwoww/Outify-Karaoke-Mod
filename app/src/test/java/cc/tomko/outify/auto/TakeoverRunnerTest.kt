@@ -66,6 +66,17 @@ class TakeoverRunnerTest {
     }
 
     @Test
+    fun `reports the takeover before the settle check runs`() = runTest {
+        val port = FakePort()
+        var reportedAt = -1L
+        val result = TakeoverRunner(port).run { reportedAt = testScheduler.currentTime }
+
+        assertEquals(0L, reportedAt)
+        assertEquals(TakeoverResult.TookOver(retried = false), result)
+        assertEquals(2_500L, testScheduler.currentTime)
+    }
+
+    @Test
     fun `takes playback back once when Spotify grabs it right after`() = runTest {
         val port = FakePort(
             transferOutcomes = mutableListOf(true, true),
