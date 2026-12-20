@@ -219,18 +219,20 @@ class SwitcherBridge @Inject constructor(
     private suspend fun playlistsJson(): String {
         val uris = metadata.getPlaylistUris().filter { it.startsWith("spotify:playlist:") }
         val playlists = withTimeoutOrNull(PLAYLISTS_TIMEOUT) {
-            metadata.observePlaylists(uris).first { it.size >= uris.size }
+            metadata.observePlaylists(uris).first { it.size >= uris.size }.takeIf { it.isNotEmpty() }
         } ?: metadata.observePlaylists(uris).first()
-        val byUri = playlists.associateBy { it.uri }
+        // Rootlist uris and cached playlists don't always spell the uri the same way: match on the id.
+        Log.i(TAG, "playlists: ${uris.size} in library (${uris.firstOrNull()}), ${playlists.size} with metadata (${playlists.firstOrNull()?.uri})")
+        val byId = playlists.associateBy { it.uri.substringAfterLast(":") }
         val array = JSONArray()
         coroutineScope {
-            uris.mapNotNull { byUri[it] }.map { playlist ->
+            uris.mapNotNull { byId[playlistId(it)] }.map { playlist ->
                 async {
                     val cover = withTimeoutOrNull(COVER_TIMEOUT) {
                         runCatching { playlist.getCover(metadata) }.getOrNull()
                     }
                     JSONObject()
-                        .put("uri", playlist.uri)
+                        .put("uri", "spotify:playlist:" + playlist.uri.substringAfterLast(":"))
                         .put("name", playlist.attributes.name)
                         .put("image", cover ?: JSONObject.NULL)
                 }
@@ -238,6 +240,8 @@ class SwitcherBridge @Inject constructor(
         }
         return array.toString()
     }
+
+    private fun playlistId(uri: String) = uri.removePrefix("spotify:playlist:").substringBefore(":")
 
     private fun ok(vararg extras: Pair<String, String>) = SessionResult(
         SessionResult.RESULT_SUCCESS,
