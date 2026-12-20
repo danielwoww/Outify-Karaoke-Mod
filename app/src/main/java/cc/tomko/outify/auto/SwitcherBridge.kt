@@ -25,6 +25,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import cc.tomko.outify.core.model.getCover
+import cc.tomko.outify.data.metadata.Metadata
+import org.json.JSONArray
+import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration
@@ -49,12 +56,23 @@ object SwitcherProtocol {
     /** Arg [ARG_DEVICE_ID]: move playback to that Connect device. */
     const val TRANSFER_TO = "outify.switcher.TRANSFER_TO"
 
+    /** Result extra [EXTRA_PLAYLISTS_JSON]: the library's playlists, `[{uri, name, image}]`. */
+    const val GET_PLAYLISTS = "outify.switcher.GET_PLAYLISTS"
+
+    /**
+     * Arg [ARG_CONTEXT_URI] (a playlist, or `outify:liked`): play it here. Takes playback
+     * over first when another device holds the session, so it never plays elsewhere.
+     */
+    const val PLAY_CONTEXT = "outify.switcher.PLAY_CONTEXT"
+
     const val ARG_DEVICE_ID = "device_id"
+    const val ARG_CONTEXT_URI = "context_uri"
     const val EXTRA_RESULT = "result"
     const val EXTRA_DEVICES_JSON = "devices_json"
+    const val EXTRA_PLAYLISTS_JSON = "playlists_json"
     const val EXTRA_ERROR = "error"
 
-    val commands = listOf(TAKE_OVER, GET_DEVICES, TRANSFER_TO)
+    val commands = listOf(TAKE_OVER, GET_DEVICES, TRANSFER_TO, GET_PLAYLISTS, PLAY_CONTEXT)
 }
 
 @Singleton
@@ -64,10 +82,11 @@ class SwitcherBridge @Inject constructor(
     private val devicesClient: NativeConnectDevicesClient,
     private val playbackStateHolder: PlaybackStateHolder,
     private val settings: SettingsRepository,
+    private val metadata: Metadata,
 ) {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
-    private val runner = TakeoverRunner(object : TakeoverPort {
+    private val port = object : TakeoverPort {
         override suspend fun awaitReady(timeout: Duration): Boolean =
             spirc.isUsable || withTimeoutOrNull(timeout) { spirc.isUsableFlow.first { it } } != null
 
@@ -94,7 +113,9 @@ class SwitcherBridge @Inject constructor(
             } != null
 
         override suspend fun play(): Boolean = withContext(Dispatchers.Main) { spirc.playerPlay() }
-    })
+    }
+
+    private val runner = TakeoverRunner(port)
 
     fun isSwitcher(controller: MediaSession.ControllerInfo): Boolean =
         controller.packageName == SwitcherProtocol.SWITCHER_PACKAGE
@@ -162,6 +183,26 @@ class SwitcherBridge @Inject constructor(
                         }
                     }
 
+                    SwitcherProtocol.GET_PLAYLISTS ->
+                        ok(SwitcherProtocol.EXTRA_PLAYLISTS_JSON to playlistsJson())
+
+                    SwitcherProtocol.PLAY_CONTEXT -> {
+                        val uri = args.getString(SwitcherProtocol.ARG_CONTEXT_URI)?.let(::parseUri)
+                        if (uri == null) {
+                            failure("Missing or unknown context")
+                        } else {
+                            // A load goes to whichever device holds the session: take it over first.
+                            val ready = port.awaitReady(READY_TIMEOUT)
+                            if (ready && !port.isLocalActive() && port.anyDeviceActive()) {
+                                val result = runner.run(play = true)
+                                Log.i(TAG, "switcher play: take over first: $result")
+                            }
+                            val loaded = ready && withContext(Dispatchers.Main) { spirc.load(uri, null) }
+                            Log.i(TAG, "switcher play ${uri.toUriString()}: loaded=$loaded")
+                            if (loaded) ok() else failure("Could not start playback")
+                        }
+                    }
+
                     else -> failure("Unknown command")
                 }
             } catch (e: Exception) {
@@ -169,6 +210,33 @@ class SwitcherBridge @Inject constructor(
                 failure(e.message ?: e.javaClass.simpleName)
             }
         }
+    }
+
+    /**
+     * The library's playlists with names and covers, in library order. Names come from the
+     * metadata cache; missing ones are fetched, but only for a few seconds (Android Auto waits).
+     */
+    private suspend fun playlistsJson(): String {
+        val uris = metadata.getPlaylistUris().filter { it.startsWith("spotify:playlist:") }
+        val playlists = withTimeoutOrNull(PLAYLISTS_TIMEOUT) {
+            metadata.observePlaylists(uris).first { it.size >= uris.size }
+        } ?: metadata.observePlaylists(uris).first()
+        val byUri = playlists.associateBy { it.uri }
+        val array = JSONArray()
+        coroutineScope {
+            uris.mapNotNull { byUri[it] }.map { playlist ->
+                async {
+                    val cover = withTimeoutOrNull(COVER_TIMEOUT) {
+                        runCatching { playlist.getCover(metadata) }.getOrNull()
+                    }
+                    JSONObject()
+                        .put("uri", playlist.uri)
+                        .put("name", playlist.attributes.name)
+                        .put("image", cover ?: JSONObject.NULL)
+                }
+            }.awaitAll().forEach { array.put(it) }
+        }
+        return array.toString()
     }
 
     private fun ok(vararg extras: Pair<String, String>) = SessionResult(
@@ -189,5 +257,7 @@ class SwitcherBridge @Inject constructor(
     companion object {
         private const val TAG = "SwitcherBridge"
         private val READY_TIMEOUT = 20.seconds
+        private val PLAYLISTS_TIMEOUT = 5.seconds
+        private val COVER_TIMEOUT = 2.seconds
     }
 }
