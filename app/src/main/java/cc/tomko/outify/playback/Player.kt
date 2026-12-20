@@ -381,6 +381,9 @@ class Player @Inject constructor(
         }
     }
 
+    private fun artistLine(artist: String) =
+        "$artist · ${application.getString(R.string.app_name).removePrefix("Outify ").trim()}"
+
     override fun getState(): State {
         val ps = stateHolder.state.value
         val audio = ps.currentAudio ?: return State.Builder()
@@ -399,7 +402,12 @@ class Player @Inject constructor(
         val mediaMetadata = MediaMetadata.Builder()
             .setTitle(audio.name)
             .setDisplayTitle(audio.name)
-            .setArtist(subtitle)
+            // "Artist · Karaoke": shows which Outify mod plays, in Android Auto and the
+            // system media player, where every mod would otherwise look the same.
+            .setArtist(artistLine(subtitle))
+            // With a display title set, Android builds the card text from the display fields
+            // only: without a subtitle, Android Auto and the system player showed no artist.
+            .setSubtitle(artistLine(subtitle))
             .setMediaType(if (audio.isEpisode()) MediaMetadata.MEDIA_TYPE_PODCAST else MediaMetadata.MEDIA_TYPE_MUSIC)
             .apply {
                 currentArtworkUri?.let { setArtworkUri(it.toUri()) }

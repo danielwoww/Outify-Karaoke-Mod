@@ -11,6 +11,8 @@ import cc.tomko.outify.core.SpClient
 import cc.tomko.outify.core.connect.NativeConnectDevicesClient
 import cc.tomko.outify.core.model.OutifyUri
 import cc.tomko.outify.core.spirc.SpircWrapper
+import cc.tomko.outify.core.home.NativeHomeFeedClient
+import cc.tomko.outify.data.repository.CollectionSessionState
 import cc.tomko.outify.data.repository.SettingsRepository
 import cc.tomko.outify.playback.PlaybackStateHolder
 import cc.tomko.outify.playback.model.PlaybackOwner
@@ -65,14 +67,18 @@ object SwitcherProtocol {
      */
     const val PLAY_CONTEXT = "outify.switcher.PLAY_CONTEXT"
 
+    /** Result extra [EXTRA_RECENT_JSON]: recently played playlists and albums, `[{uri, name, image}]`. */
+    const val GET_RECENT = "outify.switcher.GET_RECENT"
+
     const val ARG_DEVICE_ID = "device_id"
     const val ARG_CONTEXT_URI = "context_uri"
     const val EXTRA_RESULT = "result"
     const val EXTRA_DEVICES_JSON = "devices_json"
     const val EXTRA_PLAYLISTS_JSON = "playlists_json"
+    const val EXTRA_RECENT_JSON = "recent_json"
     const val EXTRA_ERROR = "error"
 
-    val commands = listOf(TAKE_OVER, GET_DEVICES, TRANSFER_TO, GET_PLAYLISTS, PLAY_CONTEXT)
+    val commands = listOf(TAKE_OVER, GET_DEVICES, TRANSFER_TO, GET_PLAYLISTS, GET_RECENT, PLAY_CONTEXT)
 }
 
 @Singleton
@@ -83,6 +89,8 @@ class SwitcherBridge @Inject constructor(
     private val playbackStateHolder: PlaybackStateHolder,
     private val settings: SettingsRepository,
     private val metadata: Metadata,
+    private val homeFeed: NativeHomeFeedClient,
+    private val collectionSessions: CollectionSessionState,
 ) {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
@@ -186,6 +194,9 @@ class SwitcherBridge @Inject constructor(
                     SwitcherProtocol.GET_PLAYLISTS ->
                         ok(SwitcherProtocol.EXTRA_PLAYLISTS_JSON to playlistsJson())
 
+                    SwitcherProtocol.GET_RECENT ->
+                        ok(SwitcherProtocol.EXTRA_RECENT_JSON to recentJson())
+
                     SwitcherProtocol.PLAY_CONTEXT -> {
                         val uri = args.getString(SwitcherProtocol.ARG_CONTEXT_URI)?.let(::parseUri)
                         if (uri == null) {
@@ -237,6 +248,27 @@ class SwitcherBridge @Inject constructor(
                         .put("image", cover ?: JSONObject.NULL)
                 }
             }.awaitAll().forEach { array.put(it) }
+        }
+        return array.toString()
+    }
+
+    /**
+     * Spotify's recently played playlists and albums: the shortcuts grid at the top of the
+     * home feed. Needs the library login, which the mod sets up shortly after it starts.
+     */
+    private suspend fun recentJson(): String {
+        val lease = withTimeoutOrNull(READY_TIMEOUT) { collectionSessions.current.first { it != null } }
+            ?: throw IllegalStateException("Not logged in to the library yet")
+        val recent = homeFeed.home(lease.session).recent.filter { it.kind == "playlist" || it.kind == "album" }
+        Log.i(TAG, "recent: ${recent.size} playlists and albums")
+        val array = JSONArray()
+        recent.forEach { item ->
+            array.put(
+                JSONObject()
+                    .put("uri", item.uri)
+                    .put("name", item.title)
+                    .put("image", item.imageUrl ?: JSONObject.NULL)
+            )
         }
         return array.toString()
     }
